@@ -6,7 +6,6 @@ using System.Net.Sockets;
 using UpnpLibrary.Uda;
 using UpnpLibrary.Uda.Common;
 using UpnpLibrary.Uda.Common.Discovery;
-using UpnpLibrary.Uda.Common;
 
 namespace UpnpLibrary;
 
