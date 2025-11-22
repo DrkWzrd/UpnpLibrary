@@ -1,41 +1,42 @@
-﻿using UpnpLibrary.Uda.Common;
-
-namespace UpnpLibrary.Uda.Common;
+﻿namespace UpnpLibrary.Uda.Common;
 
 public record Target
 {
+    public static readonly Target All = new("ssdp:all");
+    public static readonly Target UpnpRootDevice = new("upnp:rootdevice");
+    public static readonly Target UpnpEvent = new("upnp:event");
+
     private readonly string _st;
-    private readonly bool _isDevice;
 
     public UniqueDeviceName? Uuid { get; }
     public bool IsUpnpRootDevice { get; }
-    public bool IsDevice => IsUpnpRootDevice || _isDevice;
+    public bool IsDevice => IsUpnpRootDevice || field;
     public UpnpType? Type { get; }
     public bool IsService { get; }
 
     public Target(string st)
     {
         _st = st;
-        if (st.Equals("upnp:rootdevice", StringComparison.OrdinalIgnoreCase))
+        if (st.Equals("upnp:rootdevice", StringComparison.InvariantCultureIgnoreCase))
         {
             IsUpnpRootDevice = true;
-            _isDevice = true;
+            IsDevice = true;
             return;
         }
-        if (UniqueDeviceName.TryParse(st, out var udn))
+        if (UniqueDeviceName.TryParse(st, out UniqueDeviceName? udn))
         {
             Uuid = udn;
-            _isDevice = true;
+            IsDevice = true;
             return;
         }
-        if (UpnpType.TryParse(st, out var uType))
+        if (UpnpType.TryParse(st, out UpnpType? uType))
         {
             Type = uType;
-            _isDevice = uType.IsDevice;
+            IsDevice = uType.IsDevice;
             IsService = uType.IsService;
             return;
         }
-        throw new InvalidDataException("The string is not a valid st.");
+        throw new InvalidDataException();
     }
 
     public override string ToString()
@@ -46,12 +47,5 @@ public record Target
     public static implicit operator Target(string nt)
     {
         return new Target(nt);
-    }
-
-    bool IEquatable<Target>.Equals(Target? other)
-    {
-        return other is not null
-            && _isDevice.Equals(other._isDevice)
-            && _st.Equals(other._st, StringComparison.OrdinalIgnoreCase);
     }
 }

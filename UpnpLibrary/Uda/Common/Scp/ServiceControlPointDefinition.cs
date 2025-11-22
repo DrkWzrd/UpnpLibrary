@@ -1,34 +1,20 @@
 ﻿using System.Collections.Immutable;
 using System.Xml.Linq;
 
-namespace UpnpLibrary.Uda.Common.Scp;
+namespace UpnpLibrary.Uda.Common.SCP;
 
-public record ServiceControlPointDefinition(SpecVersion SpecVersion, IReadOnlyCollection<ScpAction>? ActionList, IReadOnlyCollection<ScpStateVariable> ServiceStateTable)
+public record ServiceControlPointDefinition(SpecVersion SpecVersion, ImmutableArray<ScpAction>? ActionList, ImmutableArray<ScpStateVariable> ServiceStateTable)
 {
 
     public static ServiceControlPointDefinition Parse(XElement element)
     {
-        XNamespace ns = element.GetDefaultNamespace();
-
-        string GetRequiredElementValue(XElement parent, string name) =>
-            parent.Element(ns + name)?.Value ?? throw new InvalidDataException($"Missing {name}.");
-
-        var sVersion = element.Element(ns + "specVersion") ?? throw new InvalidDataException("Missing specVersion.");
-
-        var major = GetRequiredElementValue(sVersion, "major");
-        var minor = GetRequiredElementValue(sVersion, "minor");
-        var scpdVersion = new SpecVersion(int.Parse(major), int.Parse(minor));
-
-        var actionsList = element.Element(ns + "actionList");
-
-        var actions = actionsList?
-            .Elements(ns + "action")
-            .Select(ScpAction.Parse)
-            .ToImmutableList();
-
-        var serviceStateTable = element.Descendants(ns + "stateVariable")
-                                       .Select(ScpStateVariable.Parse)
-                                       .ToImmutableList();
+        XElement sVersion = element.Element(element.GetDefaultNamespace() + "specVersion") ?? throw new InvalidDataException();
+        string major = sVersion.Element(element.GetDefaultNamespace() + "major")?.Value ?? throw new InvalidDataException();
+        string minor = sVersion.Element(element.GetDefaultNamespace() + "minor")?.Value ?? throw new InvalidDataException();
+        SpecVersion scpdVersion = new(int.Parse(major), int.Parse(minor));
+        XElement? actionsList = element.Element(element.GetDefaultNamespace() + "actionList");
+        ImmutableArray<ScpAction>? actions = actionsList?.Elements(element.GetDefaultNamespace() + "action").Select(ScpAction.Parse).ToImmutableArray();
+        ImmutableArray<ScpStateVariable> serviceStateTable = [.. element.Descendants(element.GetDefaultNamespace() + "stateVariable").Select(ScpStateVariable.Parse)];
 
         return new ServiceControlPointDefinition(scpdVersion, actions, serviceStateTable);
     }

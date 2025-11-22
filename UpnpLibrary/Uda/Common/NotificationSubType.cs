@@ -6,6 +6,7 @@ public record NotificationSubType
     public static readonly NotificationSubType Alive = new("ssdp:alive");
     public static readonly NotificationSubType Update = new("ssdp:update");
     public static readonly NotificationSubType ByeBye = new("ssdp:byebye");
+    public static readonly NotificationSubType PropChange = new("upnp:propchange");
 
     private readonly string _subType;
 
@@ -27,13 +28,18 @@ public record NotificationSubType
             return ByeBye;
         else if (nts.Contains("update"))
             return Update;
-        throw new InvalidCastException("The string is not a valid notification subtype.");
+        throw new InvalidCastException();
     }
 
-    bool IEquatable<NotificationSubType>.Equals(NotificationSubType? other)
+    public static IEnumerable<NotificationSubType> ValidNts(string upnpVersion)
     {
-        return other is not null
-            && _subType.Equals(other._subType, StringComparison.OrdinalIgnoreCase);
+        return upnpVersion switch
+        {
+            "1.0" => ValidNts1_0(),
+            "1.1" => ValidNts1_1(),
+            "2.0" => ValidNts2_0(),
+            _ => throw new NotSupportedException(),
+        };
     }
 
     public static IEnumerable<NotificationSubType> ValidNts(int major, int minor)

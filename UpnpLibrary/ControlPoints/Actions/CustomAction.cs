@@ -1,9 +1,8 @@
 ﻿using UpnpLibrary.Uda.Common;
-using UpnpLibrary.Uda.Common.Control.Actions;
 
 namespace UpnpLibrary.ControlPoints.Actions;
 
-public sealed class CustomAction : IUdaActionBuilder
+public sealed class CustomAction : IAction
 {
     private readonly string _actionName;
     private readonly IReadOnlyDictionary<string, object>? _inArguments;
@@ -14,9 +13,9 @@ public sealed class CustomAction : IUdaActionBuilder
         _inArguments = inArguments;
     }
 
-    UdaAction IUdaActionBuilder.GetAction(UpnpType serviceType)
+    Uda.Common.Control.Actions.Action IAction.GetAction(UpnpType serviceType)
     {
-        return new UdaAction(serviceType.ToString(), _actionName, _inArguments);
+        return new Uda.Common.Control.Actions.Action(serviceType.ToString(), _actionName, _inArguments);
     }
 
 }

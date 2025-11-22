@@ -1,5 +1,4 @@
-﻿using System.Net.Mime;
-using System.Xml.Linq;
+﻿using System.Xml.Linq;
 
 namespace UpnpLibrary.Uda.Common;
 
@@ -7,22 +6,13 @@ public record UpnpIcon(Uri Url, string MimeType, int Width, int Height, int Colo
 {
     public static UpnpIcon Parse(XElement element)
     {
-        XNamespace ns = element.GetDefaultNamespace();  // Capture the namespace
-
-        string GetRequiredValue(XElement parent, string name) =>
-            parent.Element(ns + name)?.Value ?? throw new InvalidDataException($"Missing {name}");
-
-        var mimetype = GetRequiredValue(element, "mimetype");
-
-        if (!mimetype.StartsWith(nameof(MediaTypeNames.Image), StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("Invalid mimetype.");
-
-        return new UpnpIcon(
-            new Uri(GetRequiredValue(element, "url")),
-            mimetype,
-            int.Parse(GetRequiredValue(element, "width")),
-            int.Parse(GetRequiredValue(element, "height")),
-            int.Parse(GetRequiredValue(element, "depth"))
-        );
+        string mimetype = element.Element(element.GetDefaultNamespace() + "mimetype")?.Value ?? throw new InvalidDataException();
+        if (!mimetype.StartsWith("image"))
+            throw new InvalidDataException();
+        Uri url = new(element.Element(element.GetDefaultNamespace() + "url")?.Value ?? throw new InvalidDataException());
+        string width = element.Element(element.GetDefaultNamespace() + "width")?.Value ?? throw new InvalidDataException();
+        string height = element.Element(element.GetDefaultNamespace() + "height")?.Value ?? throw new InvalidDataException();
+        string depth = element.Element(element.GetDefaultNamespace() + "depth")?.Value ?? throw new InvalidDataException();
+        return new UpnpIcon(url, mimetype, int.Parse(width), int.Parse(height), int.Parse(depth));
     }
 }

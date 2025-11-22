@@ -12,9 +12,9 @@ public record UniqueDeviceName
     public UniqueDeviceName(string udn)
     {
         _udn = udn;
-        var split = udn.Split(':');
-        if (split.Length < 2 || !split[0].Equals("uuid", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("The string is not a valid uuid.");
+        string[] split = udn.Split(':');
+        if (split.Length < 2 || !split[0].Equals("uuid", StringComparison.InvariantCultureIgnoreCase))
+            throw new InvalidDataException();
         Uuid = split[1];
     }
 
@@ -40,11 +40,5 @@ public record UniqueDeviceName
     public static implicit operator UniqueDeviceName(string udn)
     {
         return new UniqueDeviceName(udn);
-    }
-
-    bool IEquatable<UniqueDeviceName>.Equals(UniqueDeviceName? other)
-    {
-        return other is not null
-            && _udn.Equals(other._udn, StringComparison.OrdinalIgnoreCase);
     }
 }

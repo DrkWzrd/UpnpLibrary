@@ -20,18 +20,21 @@ public record UpnpType
     public UpnpType(string serviceType)
     {
         _serviceType = serviceType;
-        var split = serviceType.Split(':');
+        string[] split = serviceType.Split(':');
         if (split.Length != 5
-            || !split[0].Equals("urn", StringComparison.OrdinalIgnoreCase))
+            || !split[0].Equals("urn", StringComparison.InvariantCultureIgnoreCase))
+        {
             throw new InvalidDataException();
-        var isService = split[2].Equals("service", StringComparison.OrdinalIgnoreCase);
-        var isDevice = split[2].Equals("device", StringComparison.OrdinalIgnoreCase);
+        }
+
+        bool isService = split[2].Equals("service", StringComparison.InvariantCultureIgnoreCase);
+        bool isDevice = split[2].Equals("device", StringComparison.InvariantCultureIgnoreCase);
         if (!isService && !isDevice)
-            throw new InvalidDataException("Invalid service type.");
+            throw new InvalidDataException();
         Domain = split[1];
         IsService = isService;
         Type = split[3];
-        Version = int.TryParse(split[4], out var v) ? v : 1;
+        Version = int.TryParse(split[4], out int v) ? v : 1;
     }
 
     public override string ToString()
@@ -56,11 +59,5 @@ public record UpnpType
     public static implicit operator UpnpType(string serviceType)
     {
         return new UpnpType(serviceType);
-    }
-
-    bool IEquatable<UpnpType>.Equals(UpnpType? other)
-    {
-        return other is not null
-            && _serviceType.Equals(other._serviceType, StringComparison.OrdinalIgnoreCase);
     }
 }

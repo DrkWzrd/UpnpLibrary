@@ -2,29 +2,36 @@
 
     <Import Project="../PushToGitHub.targets" />
     <PropertyGroup>
-        <TargetFramework>net8.0</TargetFramework>
+        <TargetFramework>net10.0</TargetFramework>
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
         <AssemblyVersion>1.0.29.0</AssemblyVersion>
         <FileVersion>1.0.29.0</FileVersion>
-        <Version>1.0.7</Version>
+        <Version>1.0.8</Version>
         <GeneratePackageOnBuild>True</GeneratePackageOnBuild>
     </PropertyGroup>
+
     <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|AnyCPU'">
-      <ShouldCreateLogs>False</ShouldCreateLogs>
-      <AdvancedSettingsExpanded>True</AdvancedSettingsExpanded>
-      <UpdateAssemblyVersion>False</UpdateAssemblyVersion>
-      <UpdateAssemblyFileVersion>False</UpdateAssemblyFileVersion>
-      <UpdateAssemblyInfoVersion>False</UpdateAssemblyInfoVersion>
-      <UpdatePackageVersion>True</UpdatePackageVersion>
-      <PackageVersionSettings>AssemblyVersion.IncrementWithAutoReset.None</PackageVersionSettings>
-      <AssemblyInfoVersionType>SettingsVersion</AssemblyInfoVersionType>
-      <InheritWinAppVersionFrom>None</InheritWinAppVersionFrom>
-      <PrimaryVersionType>AssemblyVersionAttribute</PrimaryVersionType>
+        <ShouldCreateLogs>False</ShouldCreateLogs>
+        <AdvancedSettingsExpanded>True</AdvancedSettingsExpanded>
+        <UpdateAssemblyVersion>False</UpdateAssemblyVersion>
+        <UpdateAssemblyFileVersion>False</UpdateAssemblyFileVersion>
+        <UpdateAssemblyInfoVersion>False</UpdateAssemblyInfoVersion>
+        <UpdatePackageVersion>True</UpdatePackageVersion>
+        <PackageVersionSettings>AssemblyVersion.IncrementWithAutoReset.None</PackageVersionSettings>
+        <AssemblyInfoVersionType>SettingsVersion</AssemblyInfoVersionType>
+        <InheritWinAppVersionFrom>None</InheritWinAppVersionFrom>
+        <PrimaryVersionType>AssemblyVersionAttribute</PrimaryVersionType>
     </PropertyGroup>
 
     <ItemGroup>
-        <PackageReference Include="Microsoft.Extensions.Caching.Memory" Version="8.0.0" />
+      <Compile Remove="publish\**" />
+      <EmbeddedResource Remove="publish\**" />
+      <None Remove="publish\**" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Microsoft.Extensions.Caching.Memory" Version="10.0.0" />
     </ItemGroup>
 
 </Project>

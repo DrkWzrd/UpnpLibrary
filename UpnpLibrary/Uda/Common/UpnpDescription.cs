@@ -1,5 +1,4 @@
 ﻿using System.Xml.Linq;
-using UpnpLibrary.Uda.Common;
 
 namespace UpnpLibrary.Uda.Common;
 
@@ -26,33 +25,15 @@ public record UpnpDescription(
 
     public static UpnpDescription Parse(XElement element, string baseUrl)
     {
-        XNamespace ns = element.GetDefaultNamespace();  // Capture the namespace
-
-        string GetRequiredElementValue(XElement parent, string name) =>
-            parent.Element(ns + name)?.Value ?? throw new InvalidDataException($"Missing {name}");
-
-        string? GetOptionalElementValue(XElement parent, string name) =>
-            parent.Element(ns + name)?.Value;
-
-        var sVersion = element.Element(ns + "specVersion")
-                       ?? throw new InvalidDataException("Missing specVersion.");
-
-        var major = GetRequiredElementValue(sVersion, "major");
-        var minor = GetRequiredElementValue(sVersion, "minor");
-        var specVersion = new SpecVersion(int.Parse(major), int.Parse(minor));
-
-        var urlBase = new Uri(GetOptionalElementValue(element, "URLBase") ?? baseUrl, UriKind.Absolute);
-
-        var rootDeviceElement = element.Element(ns + "device")
-                               ?? throw new InvalidDataException("Missing root device");
-
-        var rootDevice = UpnpDevice.Parse(rootDeviceElement, urlBase, true);
-
-        var upnpDescription = new UpnpDescription(specVersion, urlBase, rootDevice);
-        rootDevice.UpnpDescription = upnpDescription;
-
-        return upnpDescription;
+        XElement? sVersion = element.Element(element.GetDefaultNamespace() + "specVersion");
+        string major = sVersion?.Element(element.GetDefaultNamespace() + "major")?.Value ?? throw new InvalidDataException();
+        string minor = sVersion?.Element(element.GetDefaultNamespace() + "minor")?.Value ?? throw new InvalidDataException();
+        SpecVersion specVersion = new(int.Parse(major), int.Parse(minor));
+        Uri urlBase = new(element.Element(element.GetDefaultNamespace() + "URLBase")?.Value ?? baseUrl, UriKind.Absolute);
+        UpnpDevice rootDevice = UpnpDevice.Parse(element.Element(element.GetDefaultNamespace() + "device") ?? throw new InvalidDataException(), urlBase, true);
+        UpnpDescription upnpd = new(specVersion, urlBase, rootDevice);
+        rootDevice.UpnpDescription = upnpd;
+        return upnpd;
     }
-
 
 }

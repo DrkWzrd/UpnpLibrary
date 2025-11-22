@@ -1,6 +1,4 @@
-﻿using UpnpLibrary.Uda.Common;
-
-namespace UpnpLibrary.Uda.Common;
+﻿namespace UpnpLibrary.Uda.Common;
 
 public record UniqueServiceName
 {
@@ -15,7 +13,7 @@ public record UniqueServiceName
     public UniqueServiceName(string usn)
     {
         _usn = usn;
-        var split = usn.Split("::");
+        string[] split = usn.Split("::");
         DeviceUuid = split[0];
         Target = split.Length > 1 ? split[1] : split[0];
     }
@@ -28,11 +26,5 @@ public record UniqueServiceName
     public static implicit operator UniqueServiceName(string usn)
     {
         return new UniqueServiceName(usn);
-    }
-
-    bool IEquatable<UniqueServiceName>.Equals(UniqueServiceName? other)
-    {
-        return other is not null
-            && _usn.Equals(other._usn, StringComparison.OrdinalIgnoreCase);
     }
 }

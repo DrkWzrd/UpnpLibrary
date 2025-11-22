@@ -1,6 +1,7 @@
-﻿using System.Net;
+﻿using System.Collections.Immutable;
+using System.Net;
 
-namespace UpnpLibrary.Uda.Common.Eventing;
+namespace UpnpLibrary.Uda.Common.Eventing.Responses;
 
-public record UpnpEventSubscriptionResponse(HttpStatusCode StatusCode, string? ReasonPhrase, DateTimeOffset Date, string Server, string? SubscriptionIdentifier, TimeSpan? TimeOut, IReadOnlyCollection<string>? AcceptedStateVar);
+public record UpnpEventSuscriptionResponse(HttpStatusCode StatusCode, string? ReasonPhrase, DateTimeOffset Date, string Server, string? SuscriptionIdentifier, TimeSpan? TimeOut, ImmutableArray<string>? AcceptedStateVar);
 

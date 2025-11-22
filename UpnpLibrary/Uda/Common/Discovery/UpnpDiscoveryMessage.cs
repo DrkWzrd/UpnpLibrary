@@ -1,5 +1,4 @@
 ﻿using System.Diagnostics.CodeAnalysis;
-using UpnpLibrary.Uda.Common;
 
 namespace UpnpLibrary.Uda.Common.Discovery;
 
@@ -36,17 +35,17 @@ public record UpnpDiscoveryMessage
 
     public bool HasExpired => DateTimeOffset.Now > (IsAdvertisement ? Advertisement.Received : Response.Date) + CacheControlMaxAge;
 
-    public TimeSpan? CacheControlMaxAge { get => IsAdvertisement ? Advertisement.CacheControlMaxAge : Response.CacheControlMaxAge; }
-    public Uri? Location { get => IsAdvertisement ? Advertisement.Location : Response.Location; }
-    public Target Target { get => IsAdvertisement ? Advertisement.NotificationType : Response.SearchTarget; }
-    public NotificationSubType NotificationSubType { get => IsAdvertisement ? Advertisement.NotificationSubType : throw new InvalidOperationException(); }
-    public string? Server { get => IsAdvertisement ? Advertisement.Server : Response.Server; }
-    public UniqueServiceName UniqueServiceName { get => IsAdvertisement ? Advertisement.UniqueServiceName : Response.UniqueServiceName; }
-    public int? BootId { get => IsAdvertisement ? Advertisement.BootId : Response.BootId; }
-    public int? ConfigId { get => IsAdvertisement ? Advertisement.ConfigId : Response.ConfigId; }
-    public int? NextBootId { get => IsAdvertisement ? Advertisement.NextBootId : throw new InvalidOperationException(); }
-    public ushort? SearchPort { get => IsAdvertisement ? Advertisement.SearchPort : Response.SearchPort; }
-    public Uri? SecureLocation { get => IsAdvertisement ? Advertisement.SecureLocation : Response.SecureLocation; }
+    public TimeSpan? CacheControlMaxAge => IsAdvertisement ? Advertisement.CacheControlMaxAge : Response.CacheControlMaxAge;
+    public Uri? Location => IsAdvertisement ? Advertisement.Location : Response.Location;
+    public Target Target => IsAdvertisement ? Advertisement.NotificationType : Response.SearchTarget;
+    public NotificationSubType NotificationSubType => IsAdvertisement ? Advertisement.NotificationSubType : throw new InvalidOperationException();
+    public string? Server => IsAdvertisement ? Advertisement.Server : Response.Server;
+    public UniqueServiceName UniqueServiceName => IsAdvertisement ? Advertisement.UniqueServiceName : Response.UniqueServiceName;
+    public int? BootId => IsAdvertisement ? Advertisement.BootId : Response.BootId;
+    public int? ConfigId => IsAdvertisement ? Advertisement.ConfigId : Response.ConfigId;
+    public int? NextBootId => IsAdvertisement ? Advertisement.NextBootId : throw new InvalidOperationException();
+    public ushort? SearchPort => IsAdvertisement ? Advertisement.SearchPort : Response.SearchPort;
+    public Uri? SecureLocation => IsAdvertisement ? Advertisement.SecureLocation : Response.SecureLocation;
 
     public Uri GetSafestLocation()
     {

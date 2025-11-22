@@ -1,108 +1,272 @@
-﻿using System.Net.Http.Headers;
+﻿using System.Collections.Immutable;
+using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Mime;
-using System.Net.NetworkInformation;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
 using UpnpLibrary.ControlPoints.Actions;
+using UpnpLibrary.Uda;
 using UpnpLibrary.Uda.Common;
 using UpnpLibrary.Uda.Common.Control.Actions;
 using UpnpLibrary.Uda.Common.Control.Responses;
 using UpnpLibrary.Uda.Common.Control.Responses.Contents;
 using UpnpLibrary.Uda.Common.Error;
-using UpnpLibrary.Uda.Common.Scp;
+using UpnpLibrary.Uda.Common.Eventing.Responses;
+using UpnpLibrary.Uda.Common.SCP;
 
 namespace UpnpLibrary.ControlPoints;
 
-internal abstract class ServiceControlPointBase : IServiceControlPoint
+internal abstract partial class ServiceControlPointBase : IServiceControlPoint
 {
-    private bool _isDisposed;
 
-    protected HttpClient Client { get; }
+    [GeneratedRegex(@"Second-(\d+)", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
+    private static partial Regex TimeoutRegex { get; }
+
+    private readonly bool _handleClient;
+
+    protected HttpClient Client { get; } // Changed to readonly, injected
     protected Uri ControlUrl { get; }
     protected Uri? EventUrl { get; }
-    protected UpnpType ServiceType { get; }
     protected ProductInfoHeaderValue AppProductInfo { get; }
 
+    public UpnpType ServiceType { get; }
     public ServiceControlPointDefinition Definition { get; }
 
-    protected ServiceControlPointBase(UpnpService service, ServiceControlPointDefinition definition, string appName, string appVersion)
+    protected ServiceControlPointBase(UpnpService service, ServiceControlPointDefinition definition, HttpClient client, string appName, string appVersion, bool handleClient = false)
     {
-        AppProductInfo = new ProductInfoHeaderValue(appName, appVersion);
-        ServiceType = service.ServiceType;
-        Client = new HttpClient();
-        Client.DefaultRequestHeaders.Clear();
+        _handleClient = handleClient;
+        Client = client; // Injected via factory
         Definition = definition;
+        ServiceType = service.ServiceType;
         ControlUrl = service.ControlUrl;
-        var eventing = definition.ServiceStateTable.Any(var => var.SendEvents);
+        AppProductInfo = new ProductInfoHeaderValue(appName, appVersion);
+
+        bool eventing = definition.ServiceStateTable.Any(var => var.SendEvents);
         EventUrl = eventing ? service.EventSubUrl : null;
     }
 
-    public abstract Task<ActionResponse> SendActionRequestAsync(IUdaActionBuilder action, CancellationToken token = default);
+    // --- Virtual Hooks for Version Specifics ---
+    protected virtual void ValidateActionArguments(Uda.Common.Control.Actions.Action action) { }
+    protected virtual void AddCustomHeaders(HttpRequestMessage request) { }
+    protected virtual void ConfigureSubscriptionHeaders(HttpRequestMessage request, IEnumerable<string>? requestedVariables) { }
 
-    public abstract Task<IUpnpEventSubscription> SubscribeToEventsAsync(NetworkInterface localIpNIC, TimeSpan? timeout = null, IEnumerable<string>? requestedVariables = null, CancellationToken token = default);
-
-    internal abstract Task<TimeSpan?> SendSubscriptionRenewalRequestAsync(HttpUpnpEventSubscription subscription, TimeSpan? requestedTimeout, CancellationToken token = default);
-
-    internal abstract Task<bool> SendUnsubscriptionRequestAsync(HttpUpnpEventSubscription subscription, CancellationToken token = default);
-
-    protected static StringContent BuildContent(UdaAction action)
+    // --- Core Action Logic ---
+    public virtual async Task<ActionResponse> SendActionRequestAsync(IAction action, CancellationToken token = default)
     {
-        var contentBody = action.ActionName.Equals("QueryStateVariable", StringComparison.OrdinalIgnoreCase)
-            ? GetSoapEnvelopeBodyQuery(action.InArguments?["varName"] ?? throw new InvalidOperationException("Variable name not found."))
+        Uda.Common.Control.Actions.Action act = action.GetAction(ServiceType);
+        ValidateActionArguments(act);
+
+        HttpRequestMessage request = BuildActionRequest(act);
+        HttpResponseMessage response = await Client.SendAsync(request, token);
+
+        string? queryName = act is QueryAction qa ? qa.VariableName : null;
+        return await ParseActionResponse(response, queryName, token);
+    }
+
+    // --- Core Eventing Logic ---
+    public virtual async Task<UpnpEventSuscriptionResponse> SendSubscriptionRequestAsync(IUpnpEventNotificationListener listener, TimeSpan timeout, IEnumerable<string>? requestedVariables = null, CancellationToken token = default)
+    {
+        if (EventUrl is null) throw new NotSupportedException("Service does not support eventing.");
+        if (listener.IsListening) throw new InvalidOperationException("Listener is already active.");
+
+        HttpRequestMessage request = new()
+        {
+            Method = new("SUBSCRIBE"),
+            RequestUri = EventUrl
+        };
+        request.Headers.Add("CALLBACK", listener.CallbackUrl.ToString());
+        request.Headers.Add("NT", "upnp:event");
+        request.Headers.Add("TIMEOUT", $"Second-{(int)timeout.TotalSeconds}");
+
+        AddCustomHeaders(request);
+        ConfigureSubscriptionHeaders(request, requestedVariables);
+
+        HttpResponseMessage response = await Client.SendAsync(request, token);
+        UpnpEventSuscriptionResponse subResponse = ParseSubscriptionResponse(response, requestedVariables is not null);
+
+        if (response.IsSuccessStatusCode && subResponse.SuscriptionIdentifier is not null && subResponse.TimeOut is not null)
+        {
+            await listener.StartListeningAsync(subResponse.SuscriptionIdentifier, subResponse.TimeOut.Value, token);
+        }
+        return subResponse;
+    }
+
+    public virtual async Task<UpnpEventSuscriptionResponse> SendSubscriptionRenewalRequestAsync(IUpnpEventNotificationListener listener, TimeSpan timeout, CancellationToken token = default)
+    {
+        if (EventUrl is null) throw new NotSupportedException();
+        if (!listener.IsListening) throw new InvalidOperationException();
+
+        HttpRequestMessage request = new()
+        {
+            Method = new("SUBSCRIBE"),
+            RequestUri = EventUrl
+        };
+        request.Headers.Add("SID", listener.SubscriptionIdentifier);
+        request.Headers.Add("TIMEOUT", $"Second-{(int)timeout.TotalSeconds}");
+
+        AddCustomHeaders(request);
+
+        HttpResponseMessage response = await Client.SendAsync(request, token);
+        UpnpEventSuscriptionResponse subResponse = ParseSubscriptionResponse(response, false);
+
+        if (response.IsSuccessStatusCode && subResponse.TimeOut is not null)
+            await listener.RefreshListeningAsync(subResponse.TimeOut.Value, token);
+
+        return subResponse;
+    }
+
+    public virtual async Task<bool> SendUnsubscriptionRequestAsync(IUpnpEventNotificationListener listener, CancellationToken token = default)
+    {
+        if (EventUrl is null) throw new NotSupportedException();
+        if (!listener.IsListening) throw new InvalidOperationException();
+
+        HttpRequestMessage request = new()
+        {
+            Method = new("UNSUBSCRIBE"),
+            RequestUri = EventUrl
+        };
+        request.Headers.Add("SID", listener.SubscriptionIdentifier);
+
+        AddCustomHeaders(request);
+
+        HttpResponseMessage response = await Client.SendAsync(request, token);
+        if (response.IsSuccessStatusCode)
+            await listener.StopListeningAsync();
+
+        return response.IsSuccessStatusCode;
+    }
+
+    // --- Helpers ---
+
+    protected HttpRequestMessage BuildActionRequest(Uda.Common.Control.Actions.Action action)
+    {
+        HttpRequestMessage request = new(HttpMethod.Post, ControlUrl)
+        {
+            Content = BuildContent(action)
+        };
+        // Header cleaning logic removed; create new Request per call is safer
+        request.Headers.Add("SOAPACTION", $"\"{action.ServiceType}#{action.ActionName}\"");
+        AddCustomHeaders(request);
+        return request;
+    }
+
+    private static StringContent BuildContent(Uda.Common.Control.Actions.Action action)
+    {
+        string contentBody = action.ActionName == "QueryStateVariable"
+            ? GetSoapEnvelopeBodyQuery(action.InArguments?["varName"] ?? throw new InvalidOperationException())
             : GetSoapEnvelopeBody(action);
 
-        var content = $"""
-            <?xml version="1.0"?>
-            <s:Envelope xmlns:s="http://schemas.xmlsoap.org/sopa/envelope" s:encodingStyle="http://schemas.xmlsoap.org/soap.encoding">
-                <s:Body>
-                    <u:{action.ActionName} xmlns:u="{action.ServiceType}">
-                        {contentBody}
-                    </u:{action.ActionName}>
-                </s:Body>
+        string content = $"""
+            <?xml version="1.0" encoding="{Encoding.UTF8.WebName}"?>
+            <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
+            <s:Body>
+            <u:{action.ActionName} xmlns:u="{action.ServiceType}">
+            {contentBody}
+            </u:{action.ActionName}>
+            </s:Body>
             </s:Envelope>
             """;
         return new StringContent(content, Encoding.UTF8, MediaTypeNames.Text.Xml);
     }
 
+    protected static UpnpEventSuscriptionResponse ParseSubscriptionResponse(HttpResponseMessage response, bool stateVarCsvUsed)
+    {
+        string server = response.Headers.Server?.ToString() ?? "Unknown";
+        DateTimeOffset date = response.Headers.Date ?? DateTimeOffset.Now;
+
+        string? sid = null;
+        TimeSpan? timeout = null;
+
+        if (response.IsSuccessStatusCode)
+        {
+            sid = response.Headers.TryGetValues("SID", out IEnumerable<string>? sids) ? sids.FirstOrDefault() : null;
+
+            if (response.Headers.TryGetValues("TIMEOUT", out IEnumerable<string>? timeouts))
+            {
+                Match match = TimeoutRegex.Match(timeouts.First());
+                if (match.Success && int.TryParse(match.Groups[1].Value, out int seconds))
+                {
+                    timeout = TimeSpan.FromSeconds(seconds);
+                }
+            }
+        }
+
+        ImmutableArray<string>? acceptedVars = stateVarCsvUsed && response.Headers.TryGetValues("ACCEPTED-STATEVAR", out IEnumerable<string>? vars)
+            ? vars.FirstOrDefault()?.Split(',').Select(s => s.Trim()).ToImmutableArray()
+            : null;
+
+        return new UpnpEventSuscriptionResponse(response.StatusCode, response.ReasonPhrase, date, server, sid, timeout, acceptedVars);
+    }
+
+    protected static async Task<ActionResponse> ParseActionResponse(HttpResponseMessage response, string? variableName, CancellationToken token)
+    {
+        bool isError = response.StatusCode == HttpStatusCode.InternalServerError;
+
+        DateTimeOffset date = response.Headers.Date ?? DateTimeOffset.Now;
+        string server = response.Headers.Server?.ToString() ?? throw new InvalidDataException();
+
+        MediaTypeHeaderValue? contentType = response.Content.Headers.ContentType;
+        if (contentType is null
+            || contentType.MediaType != MediaTypeNames.Text.Xml
+            || contentType.CharSet is null
+            || !contentType.CharSet.Contains(Encoding.UTF8.WebName, StringComparison.InvariantCultureIgnoreCase))
+        {
+            throw new InvalidDataException();
+        }
+
+        Stream stream = await response.Content.ReadAsStreamAsync(token);
+        XDocument xmlContent = await XDocument.LoadAsync(stream, LoadOptions.None, token);
+        if (xmlContent.Root is null)
+            // If the body was empty (0 length), this will fail or Root will be null.
+            throw new InvalidDataException();
+
+        ActionResponseContent content = GetActionResponseContent(xmlContent.Root, variableName, isError);
+        return new ActionResponse(date, server, content);
+    }
+
     protected static ActionResponseContent GetActionResponseContent(XElement root, string? variableName, bool isHttpError)
     {
-        var child = GetBodyChild(root);
+        XElement child = GetBodyChild(root);
         return ParseCore(child, variableName, isHttpError);
     }
 
     private static string GetSoapEnvelopeBodyQuery(object varName)
     {
         return $"""
-            <u:varName>{varName}</u:varName>
-            """;
+                <u:varName>{varName}</u:varName>
+
+                """;
     }
 
-    private static string GetSoapEnvelopeBody(UdaAction action)
+    private static string GetSoapEnvelopeBody(Uda.Common.Control.Actions.Action action)
     {
-        var builder = new StringBuilder(256);
-        var settings = new XmlWriterSettings
+        StringBuilder builder = new(256);
+        XmlWriterSettings settings = new()
         {
             ConformanceLevel = ConformanceLevel.Fragment,
             Indent = true,
         };
-        using (var writer = XmlWriter.Create(builder, settings))
+        using (XmlWriter writer = XmlWriter.Create(builder, settings))
         {
             if (action.InArguments is not null)
-                foreach (var kvp in action.InArguments)
+            {
+                foreach (KeyValuePair<string, object> kvp in action.InArguments)
                     writer.WriteElementString(kvp.Key, GetStringValue(kvp.Value));
+            }
         }
         return builder.ToString();
     }
 
-    private static string GetStringValue(object obj)
+    private static string GetStringValue(object? obj)
     {
         return obj switch
         {
             ConnectionProtocol cp => cp.ToString().ToUpper(),
             TimeSpan ts => ts.TotalSeconds.ToString("0"),
             bool b => b ? "1" : "0",
-            _ => obj.ToString() ?? string.Empty
+            _ => obj?.ToString() ?? string.Empty
         };
     }
 
@@ -111,72 +275,55 @@ internal abstract class ServiceControlPointBase : IServiceControlPoint
         if (isHttpError)
             return new ActionResponseContent(ProcessFaultContent(xElement));
 
-        var serviceTypesNamespaces = xElement.Attributes().Where(atr => atr.IsNamespaceDeclaration && Utils.IsValidServiceUrn(atr.Value));
+        IEnumerable<XAttribute> serviceTypesNamespaces = xElement.Attributes().Where(atr => atr.IsNamespaceDeclaration && Utils.IsValidServiceUrn(atr.Value));
         if (!serviceTypesNamespaces.Any())
-            throw new InvalidDataException("No valid serviceType found.");
+            throw new InvalidDataException("No valid serviceType found");
 
-        var upnpMethod = xElement.Name.LocalName.Replace("Response", "", StringComparison.OrdinalIgnoreCase);
-        var serviceType = serviceTypesNamespaces.First().Value ?? throw new InvalidDataException("No valid serviceType found.");
+        string upnpMethod = xElement.Name.LocalName.Replace("Response", "", StringComparison.InvariantCultureIgnoreCase);
+        string serviceType = serviceTypesNamespaces.First().Value ?? throw new InvalidDataException("No valid serviceType found");
 
-        var outArguments = xElement.Elements().Any() ? xElement.Elements().ToDictionary(arg => arg.Name.LocalName, arg => arg.Value) : null;
-        if (variableName is not null)
-        {
-            if (outArguments is null)
-                throw new InvalidDataException();
-            return new QueryActionResponseContent(serviceType, variableName, outArguments["return"]);
-        }
-        return new ActionResponseContent(upnpMethod, serviceType, outArguments);
+        Dictionary<string, string>? outArguments = xElement.Elements().Any() ? xElement.Elements().ToDictionary(arg => arg.Name.LocalName, arg => arg.Value) : null;
+        return variableName is not null
+            ? outArguments is null
+                ? throw new InvalidDataException()
+                : (ActionResponseContent)new QueryActionResponseContent(serviceType, variableName, outArguments["return"])
+            : new ActionResponseContent(upnpMethod, serviceType, outArguments);
     }
 
     private static UpnpError ProcessFaultContent(XElement xElement)
     {
-        var faultCode = xElement.Element("faultcode")!.Value;
-        if (!"s:Client".Equals(faultCode, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("The fault code is not equal to 's:Client'.");
+        string faultCode = xElement.Element("faultcode")!.Value;
+        if (!"s:Client".Equals(faultCode, StringComparison.InvariantCultureIgnoreCase))
+            throw new InvalidDataException();
 
-        var faultString = xElement.Element("faultstring")!.Value;
-        if (!faultString.Equals("UPnPError", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("The fault string is not equal to 'UPnPError'.");
+        string faultString = xElement.Element("faultstring")!.Value;
+        if (!faultString.Equals("UPnPError", StringComparison.InvariantCultureIgnoreCase))
+            throw new InvalidDataException();
 
-        var detail = xElement.Element("detail");
+        XElement? detail = xElement.Element("detail");
 
-        var upnpErrorElement = detail?.Element(Utils.UpnpControl1_0Ns + "UPnPError");
-        var upnpErrorCode = upnpErrorElement?.Element(Utils.UpnpControl1_0Ns + "errorCode")?.Value ?? throw new InvalidDataException("No UpnpErrorCode found");
-        var upnpErrorDescription = upnpErrorElement?.Element(Utils.UpnpControl1_0Ns + "errorDescription")?.Value;
+        XElement? upnpErrorElement = detail?.Element(Utils.UpnpControl1_0Ns + "UPnPError");
+        string upnpErrorCode = upnpErrorElement?.Element(Utils.UpnpControl1_0Ns + "errorCode")?.Value ?? throw new InvalidDataException("No UpnpErrorCode found");
+        string? upnpErrorDescription = upnpErrorElement?.Element(Utils.UpnpControl1_0Ns + "errorDescription")?.Value;
 
-        return new UpnpError(Enum.Parse<UpnpErrorCode>(upnpErrorCode), upnpErrorDescription);
+        return new UpnpError(int.Parse(upnpErrorCode), upnpErrorDescription);
     }
 
     private static XElement GetBodyChild(XElement responseContentRoot)
     {
-        if (!responseContentRoot.Attributes().Where(atr => atr.IsNamespaceDeclaration).Any(atr => atr.Value == Utils.SoapEnvelopeNamespace.NamespaceName))
-            throw new InvalidDataException("No SOAP envelope found.");
+        if (!responseContentRoot.Attributes().Where(atr => atr.IsNamespaceDeclaration).Any(atr => atr.Value == Utils.SoapEnvelopeNs.NamespaceName))
+            throw new InvalidDataException("No SOAP envelope found");
 
-        var body = responseContentRoot.Element(Utils.SoapEnvelopeNamespace + "Body") ?? throw new InvalidDataException("No SOAP body found.");
+        XElement body = responseContentRoot.Element(Utils.SoapEnvelopeNs + "Body") ?? throw new InvalidDataException("No SOAP body found");
 
         return body.Elements().Single();
     }
 
-
-    protected virtual void Dispose(bool disposing)
-    {
-        if (!_isDisposed)
-        {
-            if (disposing)
-                Client.Dispose();
-
-            _isDisposed = true;
-        }
-    }
-
-    ~ServiceControlPointBase()
-    {
-        Dispose(disposing: false);
-    }
-
     public void Dispose()
     {
-        Dispose(disposing: true);
+        if (_handleClient)
+            Client.Dispose();
+
         GC.SuppressFinalize(this);
     }
 }

@@ -1,22 +1,16 @@
 ﻿using System.Xml.Linq;
 
-namespace UpnpLibrary.Uda.Common.Scp;
+namespace UpnpLibrary.Uda.Common.SCP;
 
 public record ScpActionArgument(string Name, ScpActionArgumentDirection Direction, bool RetVal, string RelatedStateVariable)
 {
 
     public static ScpActionArgument Parse(XElement element)
     {
-        XNamespace ns = element.GetDefaultNamespace();  // Capture the namespace
-
-        string GetRequiredElementValue(XElement parent, string name) =>
-            parent.Element(ns + name)?.Value ?? throw new InvalidDataException($"Missing {name}");
-
-        var name = GetRequiredElementValue(element, "name");
-        var direction = Enum.Parse<ScpActionArgumentDirection>(GetRequiredElementValue(element, "direction"), true);
-        var relatedStateVariable = GetRequiredElementValue(element, "relatedStateVariable");
-        var retVal = element.Element(ns + "retVal") is not null;
-
+        string name = element.Element(element.GetDefaultNamespace() + "name")!.Value;
+        ScpActionArgumentDirection direction = Enum.Parse<ScpActionArgumentDirection>(element.Element(element.GetDefaultNamespace() + "direction")!.Value, true);
+        string relatedStateVariable = element.Element(element.GetDefaultNamespace() + "relatedStateVariable")!.Value;
+        bool retVal = element.Element(element.GetDefaultNamespace() + "retVal") is not null;
         return new ScpActionArgument(name, direction, retVal, relatedStateVariable);
     }
 }

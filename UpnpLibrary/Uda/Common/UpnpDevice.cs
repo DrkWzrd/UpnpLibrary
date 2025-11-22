@@ -1,7 +1,6 @@
 ﻿using System.Collections.Immutable;
 using System.Data;
 using System.Xml.Linq;
-using UpnpLibrary.Uda.Common;
 
 namespace UpnpLibrary.Uda.Common;
 
@@ -17,9 +16,9 @@ public record UpnpDevice(
     string? SerialNumber,
     UniqueDeviceName UniqueDeviceName,
     string? UniversalProductCode,
-    IReadOnlyCollection<UpnpIcon>? IconList,
-    IReadOnlyCollection<UpnpService>? ServiceList,
-    IReadOnlyCollection<UpnpDevice>? DeviceList,
+    ImmutableArray<UpnpIcon>? IconList,
+    ImmutableArray<UpnpService>? ServiceList,
+    ImmutableArray<UpnpDevice>? DeviceList,
     Uri? PresentationUrl)
 {
 
@@ -39,10 +38,7 @@ public record UpnpDevice(
 
     public UpnpService? FindService(Target target)
     {
-        if (target.IsDevice)
-            throw new ArgumentException("The target is not a service.");
-
-        return FindService(this, target);
+        return target.IsDevice ? throw new ArgumentException("The target is not a service.", nameof(target)) : FindService(this, target);
     }
 
     private static UpnpDevice? FindDevice(UpnpDevice parent, UniqueDeviceName udn)
@@ -50,67 +46,56 @@ public record UpnpDevice(
         if (parent.UniqueDeviceName == udn)
             return parent;
         if (parent.DeviceList is not null)
-            foreach (var device in parent.DeviceList)
+        {
+            foreach (UpnpDevice device in parent.DeviceList)
                 return FindDevice(device, udn);
+        }
+
         return null;
     }
 
     private static UpnpService? FindService(UpnpDevice parent, Target target)
     {
         if (parent.ServiceList is not null)
-            foreach (var service in parent.ServiceList)
+        {
+            foreach (UpnpService service in parent.ServiceList)
+            {
                 if (service.ServiceType == target.Type)
                     return service;
+            }
+        }
+
         if (parent.DeviceList is not null)
-            foreach (var device in parent.DeviceList)
+        {
+            foreach (UpnpDevice device in parent.DeviceList)
                 return FindService(device, target);
+        }
+
         return null;
     }
 
     public static UpnpDevice Parse(XElement element, Uri baseUrl, bool isRoot = false)
     {
-        XNamespace ns = element.GetDefaultNamespace();
+        string deviceType = element.Element(element.GetDefaultNamespace() + "deviceType")?.Value ?? throw new InvalidDataException();
+        string friendlyName = element.Element(element.GetDefaultNamespace() + "friendlyName")?.Value ?? throw new InvalidDataException();
+        string manufacturer = element.Element(element.GetDefaultNamespace() + "manufacturer")?.Value ?? throw new InvalidDataException();
+        Uri? manufacturerUrl = Uri.TryCreate(element.Element(element.GetDefaultNamespace() + "manufacturerURL")?.Value, default, out Uri? manu) ? manu : null;
+        string? modelDescription = element.Element(element.GetDefaultNamespace() + "modelDescription")?.Value;
+        string modelName = element.Element(element.GetDefaultNamespace() + "modelName")?.Value ?? throw new InvalidDataException();
+        string? modelNumber = element.Element(element.GetDefaultNamespace() + "modelNumber")?.Value;
+        Uri? modelUrl = Uri.TryCreate(element.Element(element.GetDefaultNamespace() + "modelURL")?.Value, default, out Uri? mod) ? mod : null;
+        string? serialNumber = element.Element(element.GetDefaultNamespace() + "serialNumber")?.Value;
+        string udn = element.Element(element.GetDefaultNamespace() + "UDN")?.Value ?? throw new InvalidDataException();
+        string? upc = element.Element(element.GetDefaultNamespace() + "UPC")?.Value;
+        XElement? iconListElement = element.Element(element.GetDefaultNamespace() + "iconList");
+        ImmutableArray<UpnpIcon>? iconList = iconListElement?.Elements("icon").Select(UpnpIcon.Parse).ToImmutableArray();
+        XElement? serviceListElement = element.Element(element.GetDefaultNamespace() + "serviceList");
+        ImmutableArray<UpnpService>? services = serviceListElement?.Elements(element.GetDefaultNamespace() + "service").Select(xE => UpnpService.Parse(xE, baseUrl)).ToImmutableArray();
+        XElement? deviceListElement = element.Element(element.GetDefaultNamespace() + "deviceList");
+        ImmutableArray<UpnpDevice>? devices = deviceListElement?.Elements(element.GetDefaultNamespace() + "device").Select(xE => Parse(xE, baseUrl)).ToImmutableArray();
+        Uri? presentationUrl = Uri.TryCreate(element.Element(element.GetDefaultNamespace() + "presentationURL")?.Value, default, out Uri? pre) ? pre : null;
 
-        string GetRequiredElementValue(XElement parent, string name) =>
-            parent.Element(ns + name)?.Value ?? throw new InvalidDataException($"Missing {name}");
-
-        string? GetOptionalElementValue(XElement parent, string name) =>
-            parent.Element(ns + name)?.Value;
-
-        Uri? GetOptionalUri(XElement parent, string name) =>
-            Uri.TryCreate(GetOptionalElementValue(parent, name), UriKind.Absolute, out var uri) ? uri : null;
-
-        var iconList = element.Element(ns + "iconList")?
-                            .Elements(ns + "icon")
-                            .Select(UpnpIcon.Parse)
-                            .ToImmutableList();
-
-        var services = element.Element(ns + "serviceList")?
-                            .Elements(ns + "service")
-                            .Select(xE => UpnpService.Parse(xE, baseUrl))
-                            .ToImmutableList();
-
-        var devices = element.Element(ns + "deviceList")?
-                            .Elements(ns + "device")
-                            .Select(xE => Parse(xE, baseUrl))
-                            .ToImmutableList();
-
-        return new UpnpDevice(
-            GetRequiredElementValue(element, "deviceType"),
-            GetRequiredElementValue(element, "friendlyName"),
-            GetRequiredElementValue(element, "manufacturer"),
-            GetOptionalUri(element, "manufacturerURL"),
-            GetOptionalElementValue(element, "modelDescription"),
-            GetRequiredElementValue(element, "modelName"),
-            GetOptionalElementValue(element, "modelNumber"),
-            GetOptionalUri(element, "modelURL"),
-            GetOptionalElementValue(element, "serialNumber"),
-            GetRequiredElementValue(element, "UDN"),
-            GetOptionalElementValue(element, "UPC"),
-            iconList,
-            services,
-            devices,
-            GetOptionalUri(element, "presentationURL"))
+        return new UpnpDevice(deviceType, friendlyName, manufacturer, manufacturerUrl, modelDescription, modelName, modelNumber, modelUrl, serialNumber, udn, upc, iconList, services, devices, presentationUrl)
         {
             IsRootDevice = isRoot
         };

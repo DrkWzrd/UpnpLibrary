@@ -1,26 +1,16 @@
 ﻿using System.Collections.Immutable;
 using System.Xml.Linq;
 
-namespace UpnpLibrary.Uda.Common.Scp;
+namespace UpnpLibrary.Uda.Common.SCP;
 
-public record ScpAction(string Name, IReadOnlyCollection<ScpActionArgument>? ArgumentList = null)
+public record ScpAction(string Name, ImmutableArray<ScpActionArgument>? ArgumentList = null)
 {
 
     public static ScpAction Parse(XElement element)
     {
-        XNamespace ns = element.GetDefaultNamespace();  // Capture the namespace
-
-        string GetRequiredElementValue(XElement parent, string name) =>
-            parent.Element(ns + name)?.Value ?? throw new InvalidDataException($"Missing {name}");
-
-        var name = GetRequiredElementValue(element, "name");
-
-        var arguments = element.Descendants(ns + "argument")
-                               .Select(ScpActionArgument.Parse)
-                               .ToImmutableList();
-
+        string name = element.Element(element.GetDefaultNamespace() + "name")!.Value;
+        ImmutableArray<ScpActionArgument>? arguments = element.Descendants(element.GetDefaultNamespace() + "argument")?.Select(ScpActionArgument.Parse).ToImmutableArray();
         return new ScpAction(name, arguments);
     }
-
 
 }

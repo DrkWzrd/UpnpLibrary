@@ -30,20 +30,22 @@ public record ActionResponseContent
 
     public override string ToString()
     {
-        if (IsSuccess)
-        {
-            var sb = new StringBuilder(128);
-            sb.Append($"{ServiceUrn}#{ActionName} success");
-            if (OutArguments is not null)
-            {
-                sb.AppendLine(":");
-                foreach (var kvp in OutArguments)
-                    sb.AppendLine($"{kvp.Key}: {kvp.Value}");
-            }
-            return sb.ToString();
-        }
+        return IsSuccess
+            ? GetString()
+            : $"{ServiceUrn}#{ActionName} error: {Error.ErrorCode}, {Error.ErrorDescription}";
+    }
 
-        return $"{ServiceUrn}#{ActionName} error: {Error.ErrorCode}, {Error.ErrorDescription}";
+    protected virtual string GetString()
+    {
+        StringBuilder sb = new(128);
+        _ = sb.Append($"{ServiceUrn}#{ActionName} success");
+        if (OutArguments is not null)
+        {
+            _ = sb.AppendLine(":");
+            foreach (KeyValuePair<string, string> kvp in OutArguments)
+                _ = sb.AppendLine($"{kvp.Key}: {kvp.Value}");
+        }
+        return sb.ToString(0, sb.Length - Environment.NewLine.Length);
     }
 }
 

@@ -2,7 +2,7 @@
 
 namespace UpnpLibrary.Uda.Common.Error;
 
-public enum UpnpErrorCode
+public enum BasicUpnpErrorCodes
 {
     [Description("No action by that name at this service.")]
     InvalidAction = 401,
@@ -22,10 +22,10 @@ public enum UpnpErrorCode
     [Description("The argument value is invalid")]
     ArgumentValueInvalid = 600,
 
-    [Description("The argument value is less than the minimum or more than the maximum value of the allowedValueRange, or != in the allowedValueList.")]
+    [Description("The argument value is less than the minimum or more than the maximum value of the allowedValueRange, or is not in the allowedValueList.")]
     ArgumentValueOutOfRange = 601,
 
-    [Description("The requested action is optional and != implemented by the device.")]
+    [Description("The requested action is optional and is not implemented by the device.")]
     OptionalActionNotImplemented = 602,
 
     [Description("This device does not have sufficient memory available to complete the action. This may be a temporary condition; try again later and it may succeed if memory is available.")]

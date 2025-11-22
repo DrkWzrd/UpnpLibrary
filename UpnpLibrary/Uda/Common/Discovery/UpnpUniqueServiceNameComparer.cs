@@ -4,9 +4,7 @@ namespace UpnpLibrary.Uda.Common.Discovery;
 
 public class UpnpUniqueServiceNameComparer : IEqualityComparer<UpnpAdvertisementMessage>, IEqualityComparer<UpnpDiscoveryResponse>
 {
-    private static UpnpUniqueServiceNameComparer? _instance;
-
-    public static UpnpUniqueServiceNameComparer Instance => _instance ??= new UpnpUniqueServiceNameComparer();
+    public static UpnpUniqueServiceNameComparer Instance => field ??= new UpnpUniqueServiceNameComparer();
 
     public bool Equals(UpnpAdvertisementMessage? x, UpnpAdvertisementMessage? y)
     {
@@ -20,11 +18,11 @@ public class UpnpUniqueServiceNameComparer : IEqualityComparer<UpnpAdvertisement
 
     public int GetHashCode([DisallowNull] UpnpAdvertisementMessage obj)
     {
-        return HashCode.Combine(obj.UniqueServiceName);
+        return obj.UniqueServiceName.GetHashCode();
     }
 
     public int GetHashCode([DisallowNull] UpnpDiscoveryResponse obj)
     {
-        return HashCode.Combine(obj.UniqueServiceName);
+        return obj.UniqueServiceName.GetHashCode();
     }
 }

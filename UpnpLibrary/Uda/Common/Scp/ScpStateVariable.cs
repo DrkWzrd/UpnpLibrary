@@ -1,7 +1,7 @@
 ﻿using System.Collections.Immutable;
 using System.Xml.Linq;
 
-namespace UpnpLibrary.Uda.Common.Scp;
+namespace UpnpLibrary.Uda.Common.SCP;
 
 public record ScpStateVariable(
     bool SendEvents,
@@ -9,37 +9,37 @@ public record ScpStateVariable(
     string Name,
     string DataType,
     string? DefaultValue,
-    IReadOnlyCollection<string>? AllowedValues,
+    ImmutableArray<string>? AllowedValues,
     AllowedValueRange? AllowedValueRange)
 {
 
     internal static ScpStateVariable Parse(XElement element)
     {
-        XNamespace ns = element.GetDefaultNamespace();
-
-        string GetRequiredElementValue(XElement parent, string name) =>
-            parent.Element(ns + name)?.Value ?? throw new InvalidDataException($"Missing {name}");
-
-        var send = element.Attribute("sendEvents")?.Value == "yes";
-        bool? multi = element.Attribute("multicast")?.Value == "yes" ? true : null;
-        var name = GetRequiredElementValue(element, "name");
-        var dataType = GetRequiredElementValue(element, "dataType");
-        var defaultValue = element.Element(ns + "defaultValue")?.Value;
-
-        var allowedValues = element.Element(ns + "allowedValueList")?
-            .Elements(ns + "allowedValue")
-            .Select(e => e.Value)
-            .ToImmutableList();
-
-        var allowedRangeElement = element.Element(ns + "allowedValueRange");
-        AllowedValueRange? allowedRange = allowedRangeElement is not null
-            ? new AllowedValueRange
+        XAttribute? sendAttr = element.Attribute("sendEvents");
+        bool send = sendAttr is null || sendAttr.Value == "yes";
+        XAttribute? multiAttr = element.Attribute("multicast");
+        bool? multi = multiAttr is not null ? multiAttr.Value == "yes" : null;
+        string name = (element.Element(element.GetDefaultNamespace() + "name")?.Value) ?? throw new InvalidDataException();
+        string dataType = element.Element(element.GetDefaultNamespace() + "dataType")?.Value ?? throw new InvalidDataException();
+        string? defaultValue = element.Element(element.GetDefaultNamespace() + "defaultValue")?.Value;
+        ImmutableArray<string>? allowedValues = null;
+        AllowedValueRange? allowedRange = null;
+        if (element.Element(element.GetDefaultNamespace() + "allowedValueList") is XElement aVL)
+        {
+            allowedValues = aVL.Elements(element.GetDefaultNamespace() + "allowedValue").Select(aV => aV.Value).ToImmutableArray();
+        }
+        else if (element.Element(element.GetDefaultNamespace() + "allowedValueRange") is XElement aVR)
+        {
+            string minimum = aVR.Element(element.GetDefaultNamespace() + "minimum")?.Value ?? throw new InvalidDataException();
+            string maximum = aVR.Element(element.GetDefaultNamespace() + "maximum")?.Value ?? throw new InvalidDataException();
+            string? step = aVR.Element(element.GetDefaultNamespace() + "step")?.Value;
+            allowedRange = new AllowedValueRange()
             {
-                Minimum = int.Parse(GetRequiredElementValue(element, "minimum")),
-                Maximum = int.Parse(GetRequiredElementValue(element, "maximum")),
-                Step = allowedRangeElement.Element(ns + "step")?.Value is string step ? int.Parse(step) : (int?)null
-            }
-            : null;
+                Maximum = int.Parse(maximum),
+                Minimum = int.Parse(minimum),
+                Step = step is not null ? int.Parse(step) : null,
+            };
+        }
 
         return new ScpStateVariable(send, multi, name, dataType, defaultValue, allowedValues, allowedRange);
     }

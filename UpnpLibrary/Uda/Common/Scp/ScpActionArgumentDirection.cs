@@ -1,4 +1,4 @@
-﻿namespace UpnpLibrary.Uda.Common.Scp;
+﻿namespace UpnpLibrary.Uda.Common.SCP;
 
 public enum ScpActionArgumentDirection
 {
