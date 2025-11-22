@@ -24,9 +24,15 @@ public static class Utils
     };
     private static readonly string[] Separator = ["\r\n", "\r", "\n"];
 
-    public static bool IsValidServiceUrn(string urn) => urn.StartsWith("urn:schemas-upnp-org:service", StringComparison.OrdinalIgnoreCase);
+    public static bool IsValidServiceUrn(string urn)
+    {
+        return urn.StartsWith("urn:schemas-upnp-org:service", StringComparison.OrdinalIgnoreCase);
+    }
 
-    public static bool IsValidDeviceUrn(string urn) => urn.StartsWith("urn:schemas-upnp-org:device", StringComparison.OrdinalIgnoreCase);
+    public static bool IsValidDeviceUrn(string urn)
+    {
+        return urn.StartsWith("urn:schemas-upnp-org:device", StringComparison.OrdinalIgnoreCase);
+    }
 
     internal static async Task<UpnpDescription> GetUpnpDescription(UpnpDiscoveryMessage message, CancellationToken token = default)
     {
@@ -46,7 +52,7 @@ public static class Utils
         // Stream is automatically disposed by XDocument.LoadAsync internally, 
         // but we use 'using' on the response to ensure headers/content cleanup.
         using HttpResponseMessage response = await SharedHttpClient.GetAsync(location, HttpCompletionOption.ResponseHeadersRead, token);
-        response.EnsureSuccessStatusCode();
+        _ = response.EnsureSuccessStatusCode();
 
         using Stream stream = await response.Content.ReadAsStreamAsync(token);
         return await XDocument.LoadAsync(stream, LoadOptions.None, token);
@@ -86,9 +92,9 @@ public static class Utils
     // Helper to parse headers safely without LINQ allocations
     private static Dictionary<string, string> ParseHeaders(IEnumerable<string> lines)
     {
-        var dict = new Dictionary<string, string>(StringComparer.InvariantCultureIgnoreCase);
+        Dictionary<string, string> dict = new(StringComparer.InvariantCultureIgnoreCase);
         // Skip first line (HTTP verb)
-        foreach (var line in lines.Skip(1))
+        foreach (string? line in lines.Skip(1))
         {
             int separatorIndex = line.IndexOf(':');
             if (separatorIndex > 0)
@@ -105,7 +111,7 @@ public static class Utils
 
     internal static UpnpAdvertisementMessage GetAdvertisementMessage(IEnumerable<string> lines)
     {
-        var headers = ParseHeaders(lines);
+        Dictionary<string, string> headers = ParseHeaders(lines);
 
         // Safely parse NTS
         if (!headers.TryGetValue("NTS", out string? ntsStr))
@@ -151,10 +157,9 @@ public static class Utils
         Uri? sLocation = null;
         if (headers.TryGetValue("SECURELOCATION.UPNP.ORG", out string? sLocStr))
         {
-            if (Uri.TryCreate(sLocStr, UriKind.Absolute, out Uri? tempUri) && tempUri.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase))
-                sLocation = tempUri;
-            else
-                throw new InvalidDataException("Invalid SecureLocation");
+            sLocation = Uri.TryCreate(sLocStr, UriKind.Absolute, out Uri? tempUri) && tempUri.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase)
+                ? tempUri
+                : throw new InvalidDataException("Invalid SecureLocation");
         }
 
         return new UpnpAdvertisementMessage(maxAge, DateTimeOffset.Now, location, nt, nts, server, usn, bootId, configId, nextBootId, searchPort, sLocation);
@@ -172,7 +177,7 @@ public static class Utils
 
     internal static UpnpDiscoveryResponse GetDiscoveryResponse(IEnumerable<string> lines)
     {
-        var headers = ParseHeaders(lines);
+        Dictionary<string, string> headers = ParseHeaders(lines);
 
         string server = headers.GetValueOrDefault("SERVER", "");
         string upnpVersion = ExtractVersionFromServerHeader(server);
@@ -180,7 +185,7 @@ public static class Utils
         if (!headers.TryGetValue("CACHE-CONTROL", out string? cc) || !TryGetMaxAge(cc, out TimeSpan maxAge))
             throw new InvalidDataException("Invalid Cache-Control");
 
-        DateTimeOffset date = headers.TryGetValue("DATE", out string? dt) && DateTimeOffset.TryParse(dt, out var parsedDt) ? parsedDt : DateTimeOffset.Now;
+        DateTimeOffset date = headers.TryGetValue("DATE", out string? dt) && DateTimeOffset.TryParse(dt, out DateTimeOffset parsedDt) ? parsedDt : DateTimeOffset.Now;
 
         if (!headers.TryGetValue("LOCATION", out string? locStr) || !Uri.TryCreate(locStr, UriKind.Absolute, out Uri? location))
             throw new InvalidDataException("Invalid Location");
@@ -201,10 +206,9 @@ public static class Utils
         Uri? sLocation = null;
         if (headers.TryGetValue("SECURELOCATION.UPNP.ORG", out string? sLocStr))
         {
-            if (Uri.TryCreate(sLocStr, UriKind.Absolute, out Uri? tempUri) && tempUri.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase))
-                sLocation = tempUri;
-            else
-                throw new InvalidDataException();
+            sLocation = Uri.TryCreate(sLocStr, UriKind.Absolute, out Uri? tempUri) && tempUri.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase)
+                ? tempUri
+                : throw new InvalidDataException();
         }
 
         return new UpnpDiscoveryResponse(maxAge, date, location, server, st, usn, sLocation, bootId, configId, searchPort);
@@ -218,8 +222,8 @@ public static class Utils
         try
         {
             // Expected format: OS/Ver UPnP/1.1 Product/Ver
-            var parts = server.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            foreach (var part in parts)
+            string[] parts = server.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            foreach (string part in parts)
             {
                 if (part.StartsWith("UPnP/", StringComparison.OrdinalIgnoreCase))
                 {
@@ -236,7 +240,7 @@ public static class Utils
         maxAge = default;
         if (string.IsNullOrEmpty(cacheControl)) return false;
 
-        var parts = cacheControl.Split('=', StringSplitOptions.TrimEntries);
+        string[] parts = cacheControl.Split('=', StringSplitOptions.TrimEntries);
         if (parts.Length < 2) return false;
 
         if (int.TryParse(parts[1], out int seconds))
@@ -249,13 +253,11 @@ public static class Utils
 
     private static int? TryParseInt(Dictionary<string, string> h, string key)
     {
-        if (h.TryGetValue(key, out string? val) && int.TryParse(val, out int result)) return result;
-        return null;
+        return h.TryGetValue(key, out string? val) && int.TryParse(val, out int result) ? result : null;
     }
 
     private static ushort? TryParseUShort(Dictionary<string, string> h, string key)
     {
-        if (h.TryGetValue(key, out string? val) && ushort.TryParse(val, out ushort result)) return result;
-        return null;
+        return h.TryGetValue(key, out string? val) && ushort.TryParse(val, out ushort result) ? result : null;
     }
 }

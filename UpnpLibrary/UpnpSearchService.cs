@@ -84,13 +84,13 @@ public class UpnpSearchService : IUpnpSearchService
 
     private async Task ProcessBatchAsync(List<UpnpDiscoveryMessage> messages, CancellationToken token)
     {
-        List<UpnpAdvertisementMessage> advertisements = 
+        List<UpnpAdvertisementMessage> advertisements =
             [
                 .. messages
                 .Where(m => m.IsAdvertisement)
                 .Select(m => m.Advertisement)
                 .Cast<UpnpAdvertisementMessage>()
-                ];
+            ];
 
         if (advertisements.Count > 0)
         {
@@ -103,8 +103,9 @@ public class UpnpSearchService : IUpnpSearchService
                 UpnpAdvertisementMessage msg = group.FirstOrDefault(m => m.Location is not null) ?? group.First();
 
                 if (msg.NotificationSubType == NotificationSubType.ByeBye)
+                {
                     ProcessByeBye(msg.UniqueServiceName.DeviceUuid);
-
+                }
                 else // Alive or Update
                 {
                     bool isUpdate = msg.NotificationSubType == NotificationSubType.Update;
@@ -395,7 +396,7 @@ public class UpnpSearchService : IUpnpSearchService
         using CancellationTokenSource cts = CancellationTokenSource.CreateLinkedTokenSource(token);
         cts.CancelAfter(searchDuration.Add(TimeSpan.FromMilliseconds(500)));
 
-        List<Task<IEnumerable<UpnpDiscoveryResponse>>> searchTasks 
+        List<Task<IEnumerable<UpnpDiscoveryResponse>>> searchTasks
             = [.. interfaces.Select(ip => SearchOnInterfaceAsync(ip, packet, Utils.MulticastEP, cts.Token))];
 
         IEnumerable<UpnpDiscoveryResponse>[] results = await Task.WhenAll(searchTasks);
