@@ -35,9 +35,9 @@ public record ScpStateVariable(
             string? step = aVR.Element(element.GetDefaultNamespace() + "step")?.Value;
             allowedRange = new AllowedValueRange()
             {
-                Maximum = int.Parse(maximum),
-                Minimum = int.Parse(minimum),
-                Step = step is not null ? int.Parse(step) : null,
+                Maximum = long.Parse(maximum),
+                Minimum = long.Parse(minimum),
+                Step = step is not null ? long.Parse(step) : null,
             };
         }
 
