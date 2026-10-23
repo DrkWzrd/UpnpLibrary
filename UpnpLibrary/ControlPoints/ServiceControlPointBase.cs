@@ -291,15 +291,16 @@ internal abstract partial class ServiceControlPointBase : IServiceControlPoint
 
     private static UpnpError ProcessFaultContent(XElement xElement)
     {
-        string faultCode = xElement.Element("faultcode")?.Value ?? throw new InvalidDataException("No faultcode found");
+        // Fault elements live in the SOAP envelope namespace, so look up by local name.
+        string faultCode = xElement.Elements().FirstOrDefault(e => e.Name.LocalName == "faultcode")?.Value ?? throw new InvalidDataException("No faultcode found");
         if (!"s:Client".Equals(faultCode, StringComparison.InvariantCultureIgnoreCase))
             throw new InvalidDataException();
 
-        string faultString = xElement.Element("faultstring")?.Value ?? throw new InvalidDataException("No faultstring found");
+        string faultString = xElement.Elements().FirstOrDefault(e => e.Name.LocalName == "faultstring")?.Value ?? throw new InvalidDataException("No faultstring found");
         if (!faultString.Equals("UPnPError", StringComparison.InvariantCultureIgnoreCase))
             throw new InvalidDataException();
 
-        XElement? detail = xElement.Element("detail");
+        XElement? detail = xElement.Elements().FirstOrDefault(e => e.Name.LocalName == "detail");
 
         XElement? upnpErrorElement = detail?.Element(Utils.UpnpControl1_0Ns + "UPnPError");
         string upnpErrorCode = upnpErrorElement?.Element(Utils.UpnpControl1_0Ns + "errorCode")?.Value ?? throw new InvalidDataException("No UpnpErrorCode found");
