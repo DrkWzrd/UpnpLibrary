@@ -11,7 +11,7 @@ using UpnpLibrary.Uda.Common.Discovery;
 
 namespace UpnpLibrary;
 
-public class UpnpSearchService : IUpnpSearchService
+public class UpnpSearchService : IUpnpSearchService, IAsyncDisposable
 {
     private readonly UpnpDiscoveryMessageBuilder _mHelper;
 
@@ -22,6 +22,7 @@ public class UpnpSearchService : IUpnpSearchService
     private readonly ConcurrentDictionary<UniqueDeviceName, int> _bootIds = new();
 
     private readonly Channel<UpnpDiscoveryMessage> _incomingChannel;
+    private readonly Task _processingLoopTask;
     private readonly CancellationTokenSource _shutdownCts = new();
     private readonly SemaphoreSlim _httpDownloadSemaphore = new(10);
 
@@ -55,7 +56,7 @@ public class UpnpSearchService : IUpnpSearchService
             SingleWriter = false
         });
 
-        _ = Task.Run(() => ProcessChannelLoopAsync(_shutdownCts.Token));
+        _processingLoopTask = Task.Run(() => ProcessChannelLoopAsync(_shutdownCts.Token));
     }
 
     private async Task ProcessChannelLoopAsync(CancellationToken token)
@@ -185,6 +186,12 @@ public class UpnpSearchService : IUpnpSearchService
                 return;
             }
 
+            // BootID check BEFORE the description cache: a rebooted device
+            // (same location, new boot id) must not serve the old description.
+            bool isRebooted = CheckIfRebooted(udn, bootId);
+            if (isRebooted)
+                _descriptionsCache.Remove(location);
+
             // FIX 2 Implementation: Throttle XML downloads
             UpnpDescription? description;
             await _httpDownloadSemaphore.WaitAsync(token);
@@ -200,9 +207,6 @@ public class UpnpSearchService : IUpnpSearchService
             }
 
             if (description is null) return;
-
-            // FIX 3 Implementation: Atomic BootID Check
-            bool isRebooted = CheckIfRebooted(udn, bootId);
 
             UpnpDevice? device = description.FindDevice(udn);
             if (device is null) return;
@@ -232,9 +236,9 @@ public class UpnpSearchService : IUpnpSearchService
     {
         if (newBootId is null) return false;
 
-        // GetOrAdd to ensure we have a value, then compare
-        // This avoids the side-effect inside the lambda issue
-        bool rebooted = false;
+        // Per-call result slot: each thread reads only the flag its own
+        // AddOrUpdate factory wrote (factory runs under the dictionary lock).
+        int[] rebooted = [0];
 
         _ = _bootIds.AddOrUpdate(udn,
             addValue: newBootId.Value,
@@ -242,13 +246,13 @@ public class UpnpSearchService : IUpnpSearchService
             {
                 if (newBootId.Value != oldBootId)
                 {
-                    rebooted = true;
+                    rebooted[0] = 1;
                     return newBootId.Value;
                 }
                 return oldBootId;
             });
 
-        return rebooted;
+        return rebooted[0] == 1;
     }
 
     private void ProcessByeBye(UniqueDeviceName udn)
@@ -319,9 +323,11 @@ public class UpnpSearchService : IUpnpSearchService
 
     private async Task StartMulticastListeningAsync(CancellationToken token)
     {
+        // Port 0 (OS-assigned): 1900 is the UPnP device port and is often
+        // reserved/privileged; a control point only needs the multicast group.
         using UdpClient uClient = new();
         uClient.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
-        uClient.Client.Bind(new IPEndPoint(IPAddress.Any, 1900));
+        uClient.Client.Bind(new IPEndPoint(IPAddress.Any, 0));
         uClient.Ttl = 4;
 
         JoinMulticastGroups(uClient);
@@ -366,8 +372,8 @@ public class UpnpSearchService : IUpnpSearchService
             ReadOnlyMemory<byte> messagePacket = array.AsMemory(..messageByteSize);
 
             return hostEP is not null
-                ? await SendUnicastSearchAsync(messagePacket, hostEP, searchDuration, token)
-                : await SendMulticastSearchAsync(messagePacket, searchDuration, token);
+                ? await SendUnicastSearchAsync(messagePacket, hostEP, searchTarget, searchDuration, token)
+                : await SendMulticastSearchAsync(messagePacket, searchTarget, searchDuration, token);
         }
         finally
         {
@@ -376,7 +382,7 @@ public class UpnpSearchService : IUpnpSearchService
     }
 
     private async Task<IReadOnlyCollection<UpnpDiscoveryResponse>> SendMulticastSearchAsync(
-        ReadOnlyMemory<byte> packet, TimeSpan searchDuration, CancellationToken token)
+        ReadOnlyMemory<byte> packet, string searchTarget, TimeSpan searchDuration, CancellationToken token)
     {
         List<IPAddress> interfaces =
         [
@@ -397,7 +403,7 @@ public class UpnpSearchService : IUpnpSearchService
         cts.CancelAfter(searchDuration.Add(TimeSpan.FromMilliseconds(500)));
 
         List<Task<IEnumerable<UpnpDiscoveryResponse>>> searchTasks
-            = [.. interfaces.Select(ip => SearchOnInterfaceAsync(ip, packet, Utils.MulticastEP, cts.Token))];
+            = [.. interfaces.Select(ip => SearchOnInterfaceAsync(ip, packet, Utils.MulticastEP, searchTarget, cts.Token))];
 
         IEnumerable<UpnpDiscoveryResponse>[] results = await Task.WhenAll(searchTasks);
 
@@ -415,7 +421,7 @@ public class UpnpSearchService : IUpnpSearchService
     }
 
     private async Task<IEnumerable<UpnpDiscoveryResponse>> SearchOnInterfaceAsync(
-        IPAddress localIp, ReadOnlyMemory<byte> packet, IPEndPoint target, CancellationToken token)
+        IPAddress localIp, ReadOnlyMemory<byte> packet, IPEndPoint target, string searchTarget, CancellationToken token)
     {
         List<UpnpDiscoveryResponse> foundItems = [];
         try
@@ -432,7 +438,7 @@ public class UpnpSearchService : IUpnpSearchService
                     UdpReceiveResult result = await uClient.ReceiveAsync(token);
                     UpnpDiscoveryMessage? msg = Utils.ProcessUdpReceiveResult(result);
 
-                    if (msg is not null && !msg.IsAdvertisement)
+                    if (msg is not null && !msg.IsAdvertisement && MatchesSearchTarget(msg.Response, searchTarget))
                     {
                         // 1. Add to return list
                         foundItems.Add(msg);
@@ -453,7 +459,7 @@ public class UpnpSearchService : IUpnpSearchService
     }
 
     private async Task<IReadOnlyCollection<UpnpDiscoveryResponse>> SendUnicastSearchAsync(
-        ReadOnlyMemory<byte> packet, IPEndPoint target, TimeSpan duration, CancellationToken token)
+        ReadOnlyMemory<byte> packet, IPEndPoint target, string searchTarget, TimeSpan duration, CancellationToken token)
     {
         using UdpClient uClient = new(new IPEndPoint(IPAddress.Any, 0));
         _ = await uClient.SendAsync(packet, target, token);
@@ -469,7 +475,7 @@ public class UpnpSearchService : IUpnpSearchService
                 UdpReceiveResult res = await uClient.ReceiveAsync(linkedCts.Token);
                 UpnpDiscoveryMessage? msg = Utils.ProcessUdpReceiveResult(res);
 
-                if (msg is not null && !msg.IsAdvertisement)
+                if (msg is not null && !msg.IsAdvertisement && MatchesSearchTarget(msg.Response, searchTarget))
                 {
                     responses.Add(msg);
                     _ = _incomingChannel.Writer.TryWrite(msg);
@@ -485,6 +491,13 @@ public class UpnpSearchService : IUpnpSearchService
     }
 
     // --- 4. Helpers & Infrastructure ---
+
+    // "ssdp:all" matches every response; otherwise the ST must match.
+    private static bool MatchesSearchTarget(UpnpDiscoveryResponse response, string searchTarget)
+    {
+        return searchTarget.Equals("ssdp:all", StringComparison.OrdinalIgnoreCase)
+            || response.SearchTarget.ToString().Equals(searchTarget, StringComparison.OrdinalIgnoreCase);
+    }
 
     private static void JoinMulticastGroups(UdpClient client)
     {
@@ -555,6 +568,9 @@ public class UpnpSearchService : IUpnpSearchService
             if (disposing)
             {
                 _shutdownCts.Cancel();
+                _incomingChannel.Writer.Complete();
+                try { _processingLoopTask.Wait(TimeSpan.FromSeconds(2)); }
+                catch (AggregateException) { /* loop already shut down */ }
                 _httpDownloadSemaphore.Dispose(); // Dispose semaphore
                 _deviceCache.Dispose();
                 _descriptionsCache.Dispose();
@@ -567,6 +583,23 @@ public class UpnpSearchService : IUpnpSearchService
     public void Dispose()
     {
         Dispose(disposing: true);
+        GC.SuppressFinalize(this);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (!_isDisposed)
+        {
+            _shutdownCts.Cancel();
+            _incomingChannel.Writer.Complete();
+            try { await _processingLoopTask; }
+            catch (OperationCanceledException) { }
+            _isDisposed = true;
+        }
+        _httpDownloadSemaphore.Dispose();
+        _deviceCache.Dispose();
+        _descriptionsCache.Dispose();
+        _shutdownCts.Dispose();
         GC.SuppressFinalize(this);
     }
 }
