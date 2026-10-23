@@ -39,13 +39,14 @@ public sealed class UpnpDeviceServer : IAsyncDisposable
     }
 
     public UpnpDeviceServer(int port, string host, UpnpDescription description, ActionHandler actionHandler,
-        IDictionary<UpnpType, ServiceControlPointDefinition>? scpDefinitions = null, string? serverHeader = null, HttpClient? httpClient = null)
+        IDictionary<UpnpType, ServiceControlPointDefinition>? scpDefinitions = null, string? serverHeader = null, HttpClient? httpClient = null,
+        int maxConsecutiveFailures = UpnpEventServer.DefaultMaxConsecutiveFailures)
     {
         _description = description;
         _actionHandler = actionHandler;
         _scps = (scpDefinitions ?? new Dictionary<UpnpType, ServiceControlPointDefinition>())
             .ToDictionary(kvp => kvp.Key, kvp => kvp.Value);
-        _events = new UpnpEventServer(description.RootDevice.UniqueDeviceName, httpClient);
+        _events = new UpnpEventServer(description.RootDevice.UniqueDeviceName, httpClient, maxConsecutiveFailures);
         _ssdp = new SsdpServer(description.UrlBase, description.RootDevice.UniqueDeviceName,
             Services.Select(s => s.ServiceType), serverHeader: serverHeader);
         _listener = new HttpListener();

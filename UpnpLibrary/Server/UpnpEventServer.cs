@@ -12,8 +12,8 @@ namespace UpnpLibrary.Server;
 /// </summary>
 public sealed class UpnpEventServer : IDisposable
 {
-    /// <summary>A subscriber that misses this many consecutive event deliveries is dropped.</summary>
-    public const int MaxConsecutiveFailures = 3;
+    /// <summary>The default number of consecutive missed event deliveries after which a subscriber is dropped.</summary>
+    public const int DefaultMaxConsecutiveFailures = 3;
 
     public sealed class Subscription
     {
@@ -44,11 +44,17 @@ public sealed class UpnpEventServer : IDisposable
     private readonly ConcurrentDictionary<string, Subscription> _subscribers = new();
     private readonly Dictionary<UpnpType, uint> _sequenceNumbers = new();
 
-    public UpnpEventServer(UniqueDeviceName udn, HttpClient? client = null)
+    /// <summary>The number of consecutive missed event deliveries after which a subscriber is dropped.</summary>
+    public int MaxConsecutiveFailures { get; }
+
+    public UpnpEventServer(UniqueDeviceName udn, HttpClient? client = null, int maxConsecutiveFailures = DefaultMaxConsecutiveFailures)
     {
+        if (maxConsecutiveFailures < 1)
+            throw new ArgumentOutOfRangeException(nameof(maxConsecutiveFailures), "The pruning threshold must be at least 1.");
         _udn = udn;
         _ownsClient = client is null;
         _client = client ?? new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+        MaxConsecutiveFailures = maxConsecutiveFailures;
     }
 
     /// <summary>Creates a new subscription, or renews an existing one when its SID is supplied.</summary>

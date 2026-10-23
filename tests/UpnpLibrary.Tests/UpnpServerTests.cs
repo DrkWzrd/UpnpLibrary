@@ -375,7 +375,7 @@ public class UpnpServerTests
         events.Subscribe((UpnpType)PowerUrn, new Uri($"http://localhost:{deadPort}/cb"), TimeSpan.FromHours(1));
         Assert.Equal(1, events.SubscriberCount((UpnpType)PowerUrn));
 
-        for (int i = 0; i < UpnpEventServer.MaxConsecutiveFailures - 1; i++)
+        for (int i = 0; i < UpnpEventServer.DefaultMaxConsecutiveFailures - 1; i++)
         {
             await events.SendEventAsync((UpnpType)PowerUrn, new Dictionary<string, string> { { "Target", "1" } });
         }
@@ -383,6 +383,26 @@ public class UpnpServerTests
 
         await events.SendEventAsync((UpnpType)PowerUrn, new Dictionary<string, string> { { "Target", "1" } });
         Assert.Equal(0, events.SubscriberCount((UpnpType)PowerUrn));
+    }
+
+    [Fact]
+    public async Task Eventing_CustomPruningThreshold()
+    {
+        int deadPort = GetFreePort();
+        using UpnpEventServer events = new($"uuid:{Uuid}", maxConsecutiveFailures: 2);
+        Assert.Equal(2, events.MaxConsecutiveFailures);
+
+        events.Subscribe((UpnpType)PowerUrn, new Uri($"http://localhost:{deadPort}/cb"), TimeSpan.FromHours(1));
+        await events.SendEventAsync((UpnpType)PowerUrn, new Dictionary<string, string> { { "Target", "1" } });
+        Assert.Equal(1, events.SubscriberCount((UpnpType)PowerUrn));
+        await events.SendEventAsync((UpnpType)PowerUrn, new Dictionary<string, string> { { "Target", "1" } });
+        Assert.Equal(0, events.SubscriberCount((UpnpType)PowerUrn));
+    }
+
+    [Fact]
+    public void Eventing_RejectsInvalidPruningThreshold()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => new UpnpEventServer($"uuid:{Uuid}", maxConsecutiveFailures: 0));
     }
 
     [Fact]
