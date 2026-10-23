@@ -22,7 +22,8 @@ public record NotificationSubType
 
     public static implicit operator NotificationSubType(string nts)
     {
-        if (nts.Contains("alive"))
+        if (nts.Contains("alive")
+            || nts.EndsWith(":notify", StringComparison.OrdinalIgnoreCase))
             return Alive;
         else if (nts.Contains("byebye"))
             return ByeBye;
