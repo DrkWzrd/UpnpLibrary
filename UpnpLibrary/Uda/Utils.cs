@@ -48,6 +48,7 @@ public static class Utils
     {
         // FIX 1: Use shared client. Headers must be cleared per request or just not set at all if default.
         Uri location = message.GetSafestLocation();
+        ValidateFetchLocation(location);
 
         // Stream is automatically disposed by XDocument.LoadAsync internally, 
         // but we use 'using' on the response to ensure headers/content cleanup.
@@ -212,6 +213,27 @@ public static class Utils
         }
 
         return new UpnpDiscoveryResponse(maxAge, date, location, server, st, usn, sLocation, bootId, configId, searchPort);
+    }
+
+    // Blocks untrusted destinations: only http(s) and no loopback/link-local
+    // addresses (e.g. the 169.254.169.254 cloud metadata endpoint).
+    private static void ValidateFetchLocation(Uri location)
+    {
+        if (location.Scheme != Uri.UriSchemeHttp && location.Scheme != Uri.UriSchemeHttps)
+            throw new InvalidDataException($"Unsupported location scheme: {location.Scheme}");
+
+        if (location.HostNameType == UriHostNameType.IPv4 &&
+            IPAddress.TryParse(location.Host, out IPAddress? ip) &&
+            (ip.Equals(IPAddress.Loopback) || IsLinkLocal(ip)))
+        {
+            throw new InvalidDataException($"Restricted location address: {location}");
+        }
+    }
+
+    private static bool IsLinkLocal(IPAddress ip)
+    {
+        ReadOnlySpan<byte> b = ip.GetAddressBytes();
+        return b[0] == 169 && b[1] == 254;
     }
 
     // --- Safe Parsing Helpers ---
