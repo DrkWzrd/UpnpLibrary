@@ -18,7 +18,7 @@ public sealed class SsdpServer : IAsyncDisposable
     private readonly ImmutableArray<UpnpType> _services;
     private readonly int _maxAge;
     private readonly string _server;
-    private readonly List<UdpClient> _sockets = new();
+    private readonly List<UdpClient> _sockets = [];
     private CancellationTokenSource? _cts;
     private List<Task>? _loops;
     private int _bootId;
@@ -27,7 +27,7 @@ public sealed class SsdpServer : IAsyncDisposable
     {
         _location = location;
         _udn = udn;
-        _services = services.ToImmutableArray();
+        _services = [.. services];
         _maxAge = maxAgeSeconds;
         _server = serverHeader ?? "UpnpLibrary/1.0";
     }
@@ -48,8 +48,8 @@ public sealed class SsdpServer : IAsyncDisposable
         }
         _cts = new CancellationTokenSource();
         _bootId = Random.Shared.Next(1, int.MaxValue);
-        _loops = _sockets.Select(socket => Task.Run(() => ReceiveLoopAsync(socket, _cts.Token))).ToList();
-        _loops.Add(Task.Run(() => RefreshLoopAsync(_cts.Token)));
+        _loops = [.. _sockets.Select(socket => Task.Run(() => ReceiveLoopAsync(socket, _cts.Token)))];
+        _loops.Add(Task.Run(() => RefreshLoopAsync(_cts.Token), token));
         return SendAliveAsync();
     }
 
@@ -170,7 +170,7 @@ public sealed class SsdpServer : IAsyncDisposable
     internal string? FindMatchingSearchMessage(string message)
     {
         string[] lines = message.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (lines.Length == 0 || !lines[0].ToUpperInvariant().StartsWith("M-SEARCH"))
+        if (lines.Length == 0 || !lines[0].StartsWith("M-SEARCH", StringComparison.InvariantCultureIgnoreCase))
             return null;
 
         var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -204,7 +204,7 @@ public sealed class SsdpServer : IAsyncDisposable
                 list.Add(($"{_udn}::{service}", service.ToString()));
                 list.Add((service.ToString(), service.ToString()));
             }
-            return list.ToImmutableArray();
+            return [.. list];
         }
     }
 

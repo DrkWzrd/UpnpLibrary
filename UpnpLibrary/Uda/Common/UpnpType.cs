@@ -21,20 +21,30 @@ public record UpnpType
     {
         _serviceType = serviceType;
         string[] split = serviceType.Split(':');
-        if (split.Length != 5
-            || !split[0].Equals("urn", StringComparison.InvariantCultureIgnoreCase))
+        if (split.Length == 5 && split[0].Equals("urn", StringComparison.InvariantCultureIgnoreCase))
         {
-            throw new InvalidDataException();
+            bool isService = split[2].Equals("service", StringComparison.InvariantCultureIgnoreCase);
+            bool isDevice = split[2].Equals("device", StringComparison.InvariantCultureIgnoreCase);
+            if (!isService && !isDevice)
+                throw new InvalidDataException();
+            Domain = split[1];
+            IsService = isService;
+            Type = split[3];
+            Version = int.TryParse(split[4], out int v) ? v : 1;
+            return;
         }
 
-        bool isService = split[2].Equals("service", StringComparison.InvariantCultureIgnoreCase);
-        bool isDevice = split[2].Equals("device", StringComparison.InvariantCultureIgnoreCase);
-        if (!isService && !isDevice)
-            throw new InvalidDataException();
-        Domain = split[1];
-        IsService = isService;
-        Type = split[3];
-        Version = int.TryParse(split[4], out int v) ? v : 1;
+        // Legacy two-part device types (e.g. "RootDevice:1") are common in the wild.
+        if (split.Length == 2)
+        {
+            Domain = string.Empty;
+            IsService = false;
+            Type = split[0];
+            Version = int.TryParse(split[1], out int legacy) ? legacy : 1;
+            return;
+        }
+
+        throw new InvalidDataException();
     }
 
     public override string ToString()

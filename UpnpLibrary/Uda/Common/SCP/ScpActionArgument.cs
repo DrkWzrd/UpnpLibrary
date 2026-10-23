@@ -7,9 +7,9 @@ public record ScpActionArgument(string Name, ScpActionArgumentDirection Directio
 
     public static ScpActionArgument Parse(XElement element)
     {
-        string name = element.Element(element.GetDefaultNamespace() + "name")!.Value;
-        ScpActionArgumentDirection direction = Enum.Parse<ScpActionArgumentDirection>(element.Element(element.GetDefaultNamespace() + "direction")!.Value, true);
-        string relatedStateVariable = element.Element(element.GetDefaultNamespace() + "relatedStateVariable")!.Value;
+        string name = element.Element(element.GetDefaultNamespace() + "name")?.Value ?? throw new InvalidDataException();
+        ScpActionArgumentDirection direction = Enum.Parse<ScpActionArgumentDirection>(element.Element(element.GetDefaultNamespace() + "direction")?.Value ?? throw new InvalidDataException(), true);
+        string relatedStateVariable = element.Element(element.GetDefaultNamespace() + "relatedStateVariable")?.Value ?? throw new InvalidDataException();
         bool retVal = element.Element(element.GetDefaultNamespace() + "retVal") is not null;
         return new ScpActionArgument(name, direction, retVal, relatedStateVariable);
     }

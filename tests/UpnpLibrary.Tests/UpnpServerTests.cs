@@ -10,7 +10,6 @@ using UpnpLibrary.Uda.Common.Control.Actions;
 using UpnpLibrary.Uda.Common.Control.Responses.Contents;
 using UpnpLibrary.Uda.Common.Error;
 using UpnpLibrary.Uda.Common.SCP;
-using Xunit;
 
 namespace UpnpLibrary.Tests;
 
@@ -86,16 +85,16 @@ public class UpnpServerTests
         XElement root = doc.Root ?? throw new InvalidDataException();
         ServiceControlPointDefinition parsed = ServiceControlPointDefinition.Parse(root);
 
-        ImmutableArray<ScpAction> actions = parsed.ActionList ?? ImmutableArray<ScpAction>.Empty;
-        Assert.Single(actions);
-        Assert.Equal("SetTarget", actions[0].Name);
-        ImmutableArray<ScpActionArgument> arguments = actions[0].ArgumentList ?? ImmutableArray<ScpActionArgument>.Empty;
+        ImmutableArray<ScpAction> actions = parsed.ActionList ?? [];
+        var item = Assert.Single(actions);
+        Assert.Equal("SetTarget", item.Name);
+        ImmutableArray<ScpActionArgument> arguments = actions[0].ArgumentList ?? [];
         ScpActionArgument arg = arguments[0];
         Assert.Equal("NewTargetValue", arg.Name);
         Assert.Equal(ScpActionArgumentDirection.In, arg.Direction);
         Assert.Equal("Target", arg.RelatedStateVariable);
-        Assert.Single(parsed.ServiceStateTable);
-        Assert.Equal("boolean", parsed.ServiceStateTable[0].DataType);
+        var item_2 = Assert.Single(parsed.ServiceStateTable);
+        Assert.Equal("boolean", item_2.DataType);
         Assert.Equal("0", parsed.ServiceStateTable[0].DefaultValue);
     }
 
@@ -108,9 +107,9 @@ public class UpnpServerTests
             <u:SetTargetRequest xmlns:u="urn:upnp-org:service:power:1"><u:NewTargetValue>1</u:NewTargetValue></u:SetTargetRequest>
             </s:Body></s:Envelope>
             """;
-        (string actionName, IReadOnlyDictionary<string, string> arguments) parsed = SoapXml.ParseRequest(request);
-        Assert.Equal("SetTarget", parsed.actionName);
-        Assert.Equal("1", parsed.arguments["NewTargetValue"]);
+        (string actionName, IReadOnlyDictionary<string, string> arguments) = SoapXml.ParseRequest(request);
+        Assert.Equal("SetTarget", actionName);
+        Assert.Equal("1", arguments["NewTargetValue"]);
 
         string envelope = SoapXml.WriteResponseEnvelope(PowerUrn, "SetTarget",
             new Dictionary<string, string> { { "CurrentTarget", "1" } });
@@ -204,22 +203,22 @@ public class UpnpServerTests
         UpnpDescription description = BuildDescription(baseUri);
         UpnpDeviceServer server = new(port, "localhost", description, ActionHandler,
             new Dictionary<UpnpType, ServiceControlPointDefinition> { { PowerUrn, scp } });
-        await server.StartAsync();
+        await server.StartAsync(TestContext.Current.CancellationToken);
         try
         {
             using HttpClient client = new();
-            string descXml = await client.GetStringAsync(baseUri.ToString());
+            string descXml = await client.GetStringAsync(baseUri.ToString(), TestContext.Current.CancellationToken);
             XDocument doc = XDocument.Parse(descXml);
             XElement root = doc.Root ?? throw new InvalidDataException();
             UpnpDescription parsed = UpnpDescription.Parse(root, baseUri.ToString());
             Assert.Equal("Test Device", parsed.RootDevice.FriendlyName);
 
-            string scpXml = await client.GetStringAsync(new Uri(baseUri, "scpd/PowerSCPD.xml"));
+            string scpXml = await client.GetStringAsync(new Uri(baseUri, "scpd/PowerSCPD.xml"), TestContext.Current.CancellationToken);
             XDocument scpDoc = XDocument.Parse(scpXml);
             ServiceControlPointDefinition parsedScp = ServiceControlPointDefinition.Parse(scpDoc.Root ?? throw new InvalidDataException());
             Assert.Single(parsedScp.ServiceStateTable);
 
-            HttpResponseMessage missing = await client.GetAsync(new Uri(baseUri, "nope"));
+            HttpResponseMessage missing = await client.GetAsync(new Uri(baseUri, "nope"), TestContext.Current.CancellationToken);
             Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
         }
         finally
@@ -235,7 +234,7 @@ public class UpnpServerTests
         Uri baseUri = new($"http://localhost:{port}/");
         UpnpDescription description = BuildDescription(baseUri);
         UpnpDeviceServer server = new(port, "localhost", description, ActionHandler);
-        await server.StartAsync();
+        await server.StartAsync(TestContext.Current.CancellationToken);
         try
         {
             using HttpClient client = new();
@@ -245,10 +244,9 @@ public class UpnpServerTests
                 <u:SetTargetRequest xmlns:u="urn:upnp-org:service:power:1"><u:NewTargetValue>1</u:NewTargetValue></u:SetTargetRequest>
                 </s:Body></s:Envelope>
                 """;
-            HttpResponseMessage response = await client.PostAsync(new Uri(baseUri, "control/power"),
-                new StringContent(request, Encoding.UTF8, "text/xml"));
+            HttpResponseMessage response = await client.PostAsync(new Uri(baseUri, "control/power"), new StringContent(request, Encoding.UTF8, "text/xml"), TestContext.Current.CancellationToken);
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-            string body = await response.Content.ReadAsStringAsync();
+            string body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
             Assert.Contains("SetTargetResponse", body);
             Assert.Contains("CurrentTarget", body);
 
@@ -258,9 +256,8 @@ public class UpnpServerTests
                 <u:FailRequest xmlns:u="urn:upnp-org:service:power:1"/>
                 </s:Body></s:Envelope>
                 """;
-            HttpResponseMessage faultResponse = await client.PostAsync(new Uri(baseUri, "control/power"),
-                new StringContent(faultRequest, Encoding.UTF8, "text/xml"));
-            string faultBody = await faultResponse.Content.ReadAsStringAsync();
+            HttpResponseMessage faultResponse = await client.PostAsync(new Uri(baseUri, "control/power"), new StringContent(faultRequest, Encoding.UTF8, "text/xml"), TestContext.Current.CancellationToken);
+            string faultBody = await faultResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
             Assert.Contains("<s:Fault>", faultBody);
             Assert.Contains("<errorCode>402</errorCode>", faultBody);
         }
@@ -278,7 +275,7 @@ public class UpnpServerTests
         Uri baseUri = new($"http://localhost:{port}/");
         UpnpDescription description = BuildDescription(baseUri);
         UpnpDeviceServer server = new(port, "localhost", description, ActionHandler);
-        await server.StartAsync();
+        await server.StartAsync(TestContext.Current.CancellationToken);
 
         HttpListener callbackListener = new();
         callbackListener.Prefixes.Add($"http://localhost:{callbackPort}/");
@@ -293,16 +290,16 @@ public class UpnpServerTests
             subscribe.Headers.Add("NT", "upnp:event");
             subscribe.Headers.Add("CALLBACK", $"<http://localhost:{callbackPort}/callback>");
             subscribe.Headers.Add("TIMEOUT", "second-3600");
-            HttpResponseMessage subResponse = await client.SendAsync(subscribe);
+            HttpResponseMessage subResponse = await client.SendAsync(subscribe, TestContext.Current.CancellationToken);
             Assert.Equal(HttpStatusCode.OK, subResponse.StatusCode);
             string sid = subResponse.Headers.GetValues("SID").Single();
 
-            Task<int> sentTask = server.Events.SendEventAsync(PowerUrn, new Dictionary<string, string> { { "Target", "1" } });
+            Task<int> sentTask = server.Events.SendEventAsync(PowerUrn, new Dictionary<string, string> { { "Target", "1" } }, TestContext.Current.CancellationToken);
 
             HttpListenerContext eventContext = await eventTask;
             string eventBody;
             using (StreamReader reader = new(eventContext.Request.InputStream, Encoding.UTF8))
-                eventBody = await reader.ReadToEndAsync();
+                eventBody = await reader.ReadToEndAsync(TestContext.Current.CancellationToken);
             Assert.Contains("propertyset", eventBody);
             Assert.Contains("Target", eventBody);
             Assert.Equal("1", eventContext.Request.Headers["SEQ"]);
@@ -315,7 +312,7 @@ public class UpnpServerTests
 
             HttpRequestMessage unsubscribe = new(new HttpMethod("UNSUBSCRIBE"), new Uri(baseUri, "eventing/power"));
             unsubscribe.Headers.Add("SID", sid);
-            HttpResponseMessage unResponse = await client.SendAsync(unsubscribe);
+            HttpResponseMessage unResponse = await client.SendAsync(unsubscribe, TestContext.Current.CancellationToken);
             Assert.Equal(HttpStatusCode.OK, unResponse.StatusCode);
             Assert.Equal(0, server.Events.SubscriberCount(PowerUrn));
         }
@@ -349,7 +346,7 @@ public class UpnpServerTests
             Task<HttpListenerContext> eventTask = callbackListener.GetContextAsync();
             (string sid, _) = events.Subscribe((UpnpType)PowerUrn, new Uri($"http://localhost:{callbackPort}/cb"), TimeSpan.FromSeconds(3600));
 
-            Task<int> sentTask = events.SendEventAsync((UpnpType)PowerUrn, new Dictionary<string, string> { { "Target", "1" } });
+            Task<int> sentTask = events.SendEventAsync((UpnpType)PowerUrn, new Dictionary<string, string> { { "Target", "1" } }, TestContext.Current.CancellationToken);
 
             HttpListenerContext eventContext = await eventTask;
             Assert.Equal("second-3600", eventContext.Request.Headers["TIMEOUT"]);
@@ -377,11 +374,11 @@ public class UpnpServerTests
 
         for (int i = 0; i < UpnpEventServer.DefaultMaxConsecutiveFailures - 1; i++)
         {
-            await events.SendEventAsync((UpnpType)PowerUrn, new Dictionary<string, string> { { "Target", "1" } });
+            await events.SendEventAsync((UpnpType)PowerUrn, new Dictionary<string, string> { { "Target", "1" } }, TestContext.Current.CancellationToken);
         }
         Assert.Equal(1, events.SubscriberCount((UpnpType)PowerUrn));
 
-        await events.SendEventAsync((UpnpType)PowerUrn, new Dictionary<string, string> { { "Target", "1" } });
+        await events.SendEventAsync((UpnpType)PowerUrn, new Dictionary<string, string> { { "Target", "1" } }, TestContext.Current.CancellationToken);
         Assert.Equal(0, events.SubscriberCount((UpnpType)PowerUrn));
     }
 
@@ -393,9 +390,9 @@ public class UpnpServerTests
         Assert.Equal(2, events.MaxConsecutiveFailures);
 
         events.Subscribe((UpnpType)PowerUrn, new Uri($"http://localhost:{deadPort}/cb"), TimeSpan.FromHours(1));
-        await events.SendEventAsync((UpnpType)PowerUrn, new Dictionary<string, string> { { "Target", "1" } });
+        await events.SendEventAsync((UpnpType)PowerUrn, new Dictionary<string, string> { { "Target", "1" } }, TestContext.Current.CancellationToken);
         Assert.Equal(1, events.SubscriberCount((UpnpType)PowerUrn));
-        await events.SendEventAsync((UpnpType)PowerUrn, new Dictionary<string, string> { { "Target", "1" } });
+        await events.SendEventAsync((UpnpType)PowerUrn, new Dictionary<string, string> { { "Target", "1" } }, TestContext.Current.CancellationToken);
         Assert.Equal(0, events.SubscriberCount((UpnpType)PowerUrn));
     }
 
@@ -430,19 +427,19 @@ public class UpnpServerTests
         int port = GetFreePort();
         Uri baseUri = new($"http://localhost:{port}/");
         UpnpDeviceServer server = new(port, "localhost", BuildDescription(baseUri), ActionHandler);
-        await server.StartAsync();
+        await server.StartAsync(TestContext.Current.CancellationToken);
         try
         {
             using HttpClient client = new();
-            HttpResponseMessage getResponse = await client.GetAsync(baseUri);
+            HttpResponseMessage getResponse = await client.GetAsync(baseUri, TestContext.Current.CancellationToken);
             Assert.Equal(HttpStatusCode.OK, getResponse.StatusCode);
-            string[] connection = getResponse.Headers.TryGetValues("Connection", out IEnumerable<string>? conn) ? conn.ToArray() : [];
+            string[] connection = getResponse.Headers.TryGetValues("Connection", out IEnumerable<string>? conn) ? [.. conn] : [];
             Assert.DoesNotContain("close", connection, StringComparer.OrdinalIgnoreCase);
 
-            HttpResponseMessage headResponse = await client.SendAsync(new HttpRequestMessage(HttpMethod.Head, baseUri));
+            HttpResponseMessage headResponse = await client.SendAsync(new HttpRequestMessage(HttpMethod.Head, baseUri), TestContext.Current.CancellationToken);
             Assert.Equal(HttpStatusCode.OK, headResponse.StatusCode);
             Assert.Equal(getResponse.Content.Headers.ContentLength, headResponse.Content.Headers.ContentLength);
-            Assert.Equal(0, (await headResponse.Content.ReadAsByteArrayAsync()).Length);
+            Assert.Empty(await headResponse.Content.ReadAsByteArrayAsync(TestContext.Current.CancellationToken));
         }
         finally
         {

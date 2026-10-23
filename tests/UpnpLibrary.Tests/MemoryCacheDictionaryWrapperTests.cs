@@ -1,5 +1,4 @@
 using Microsoft.Extensions.Caching.Memory;
-using Xunit;
 
 namespace UpnpLibrary.Tests;
 
@@ -53,8 +52,8 @@ public class MemoryCacheDictionaryWrapperTests
         cache.Set("c", 3, TimeSpan.FromMinutes(5));
 
         // MemoryCache has no ordering guarantees; compare as sets.
-        Assert.Equal(new[] { "a", "b", "c" }, dict.Keys.OrderBy(k => k));
-        Assert.Equal(new[] { 1, 2, 3 }, dict.Values.OrderBy(v => v));
+        Assert.Equal(["a", "b", "c"], dict.Keys.OrderBy(k => k));
+        Assert.Equal([1, 2, 3], dict.Values.OrderBy(v => v));
         Assert.Equal(3, dict.Count);
 
         var pairs = dict.ToArray();

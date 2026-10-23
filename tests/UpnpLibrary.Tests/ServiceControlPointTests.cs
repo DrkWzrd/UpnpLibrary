@@ -97,7 +97,7 @@ public class ServiceControlPointTests
                 """));
 
         UdaAction action = new(ServiceType, "SetTarget", new Dictionary<string, object> { { "newTargetValue", "1" } });
-        ActionResponse response = await point.SendActionRequestAsync(action);
+        ActionResponse response = await point.SendActionRequestAsync(action, TestContext.Current.CancellationToken);
 
         Assert.True(response.Content.IsSuccess);
         Assert.Equal("SetTarget", response.Content.ActionName);
@@ -106,7 +106,7 @@ public class ServiceControlPointTests
         HttpRequestMessage request = handler.Requests.Single();
         Assert.Equal(HttpMethod.Post, request.Method);
         Assert.Equal(new Uri("http://192.168.0.10:80/power"), request.RequestUri);
-        string body = await request.Content!.ReadAsStringAsync();
+        string body = await request.Content!.ReadAsStringAsync(TestContext.Current.CancellationToken);
         Assert.Contains("SetTarget", body);
         Assert.Contains("newTargetValue", body);
         Assert.Contains("1", body);
@@ -127,7 +127,7 @@ public class ServiceControlPointTests
                 </s:Envelope>
                 """));
 
-        ActionResponse response = await point.SendActionRequestAsync(new QueryAction(ServiceType, "Target"));
+        ActionResponse response = await point.SendActionRequestAsync(new QueryAction(ServiceType, "Target"), TestContext.Current.CancellationToken);
 
         var content = Assert.IsType<QueryActionResponseContent>(response.Content);
         Assert.Equal("1", content.OutArguments!["Target"]);
@@ -154,7 +154,7 @@ public class ServiceControlPointTests
                 </s:Envelope>
                 """));
 
-        ActionResponse response = await point.SendActionRequestAsync(new QueryAction(ServiceType, "Target"));
+        ActionResponse response = await point.SendActionRequestAsync(new QueryAction(ServiceType, "Target"), TestContext.Current.CancellationToken);
 
         Assert.False(response.Content.IsSuccess);
         UpnpError? error = response.Content.Error;
@@ -179,6 +179,6 @@ public class ServiceControlPointTests
                 """));
 
         await Assert.ThrowsAsync<InvalidDataException>(() =>
-            point.SendActionRequestAsync(new QueryAction(ServiceType, "Target")));
+            point.SendActionRequestAsync(new QueryAction(ServiceType, "Target"), TestContext.Current.CancellationToken));
     }
 }

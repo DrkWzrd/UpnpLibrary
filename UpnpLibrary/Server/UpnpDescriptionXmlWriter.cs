@@ -32,7 +32,7 @@ public static class UpnpDescriptionXmlWriter
         {
             w.WriteStartElement("scpd", "urn:upnp-org:service-1-0");
             WriteSpecVersion(w, scp.SpecVersion);
-            ImmutableArray<ScpAction> actions = scp.ActionList ?? ImmutableArray<ScpAction>.Empty;
+            ImmutableArray<ScpAction> actions = scp.ActionList ?? [];
             if (actions.Length > 0)
             {
                 w.WriteStartElement("actionList");
@@ -40,7 +40,7 @@ public static class UpnpDescriptionXmlWriter
                 {
                     w.WriteStartElement("action");
                     w.WriteElementString("name", action.Name);
-                    ImmutableArray<ScpActionArgument> arguments = action.ArgumentList ?? ImmutableArray<ScpActionArgument>.Empty;
+                    ImmutableArray<ScpActionArgument> arguments = action.ArgumentList ?? [];
                     if (arguments.Length > 0)
                     {
                         w.WriteStartElement("argumentList");
@@ -123,7 +123,7 @@ public static class UpnpDescriptionXmlWriter
         w.WriteElementString("UDN", device.UniqueDeviceName.ToString());
         if (device.UniversalProductCode is not null)
             w.WriteElementString("UPC", device.UniversalProductCode);
-        ImmutableArray<UpnpIcon> iconList = device.IconList ?? ImmutableArray<UpnpIcon>.Empty;
+        ImmutableArray<UpnpIcon> iconList = device.IconList ?? [];
         if (iconList.Length > 0)
         {
             w.WriteStartElement("iconList");
@@ -131,7 +131,7 @@ public static class UpnpDescriptionXmlWriter
                 WriteIcon(w, icon);
             w.WriteEndElement();
         }
-        ImmutableArray<UpnpService> serviceList = device.ServiceList ?? ImmutableArray<UpnpService>.Empty;
+        ImmutableArray<UpnpService> serviceList = device.ServiceList ?? [];
         if (serviceList.Length > 0)
         {
             w.WriteStartElement("serviceList");
@@ -139,7 +139,7 @@ public static class UpnpDescriptionXmlWriter
                 WriteService(w, service);
             w.WriteEndElement();
         }
-        ImmutableArray<UpnpDevice> deviceList = device.DeviceList ?? ImmutableArray<UpnpDevice>.Empty;
+        ImmutableArray<UpnpDevice> deviceList = device.DeviceList ?? [];
         if (deviceList.Length > 0)
         {
             w.WriteStartElement("deviceList");

@@ -1,5 +1,5 @@
-﻿using System.Diagnostics.CodeAnalysis;
-using UpnpLibrary.Uda.Common.Eventing.Responses;
+using System.Diagnostics.CodeAnalysis;
+using UpnpLibrary.Uda.Common.Eventing;
 
 namespace UpnpLibrary;
 

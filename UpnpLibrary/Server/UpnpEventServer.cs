@@ -42,7 +42,7 @@ public sealed class UpnpEventServer : IDisposable
     private readonly HttpClient _client;
     private readonly bool _ownsClient;
     private readonly ConcurrentDictionary<string, Subscription> _subscribers = new();
-    private readonly Dictionary<UpnpType, uint> _sequenceNumbers = new();
+    private readonly Dictionary<UpnpType, uint> _sequenceNumbers = [];
 
     /// <summary>The number of consecutive missed event deliveries after which a subscriber is dropped.</summary>
     public int MaxConsecutiveFailures { get; }
@@ -149,7 +149,7 @@ public sealed class UpnpEventServer : IDisposable
     internal static string BuildEventBody(IReadOnlyDictionary<string, string> values)
     {
         StringBuilder sb = new(256);
-        _ = sb.Append("<?xml version=\"1.0\"?><E:propertyset xmlns:E=\"urn:upnp-org:event-1-0\">");
+        _ = sb.Append("<?xml version=\"1.0\"?><E:propertyset xmlns:E=\"urn:schemas-upnp-org:event-1-0\">");
         foreach (KeyValuePair<string, string> kvp in values)
         {
             _ = sb.Append($"<E:event><E:val>{XmlEscape(kvp.Value)}</E:val><E:propname>{XmlEscape(kvp.Key)}</E:propname></E:event>");

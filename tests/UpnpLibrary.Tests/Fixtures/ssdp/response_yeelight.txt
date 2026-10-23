@@ -1,0 +1,13 @@
+HTTP/1.1 200 OK
+Cache-Control: max-age=3600
+Date:
+Ext:
+Location: yeelight://192.168.1.239:55443
+Server: POSIX UPnP/1.0 YGLC/1
+id: 0x000000000015243f
+model: color
+fw_ver: 18
+power: on
+bright: 100
+ct: 4000
+name: my_bulb

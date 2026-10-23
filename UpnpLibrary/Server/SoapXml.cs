@@ -13,13 +13,14 @@ public static class SoapXml
         XDocument doc = XDocument.Parse(body);
         XElement? root = doc.Root;
         XElement? soapBody = root?.Elements().FirstOrDefault(e => e.Name.LocalName == "Body");
-        XElement? actionElement = soapBody?.Elements().FirstOrDefault();
-        if (actionElement is null)
-            throw new InvalidDataException();
+        XElement? actionElement = (soapBody?.Elements().FirstOrDefault()) ?? throw new InvalidDataException();
+
         string actionName = actionElement.Name.LocalName;
-        if (!actionName.EndsWith("Request", StringComparison.OrdinalIgnoreCase))
+        if (actionName.EndsWith("Response", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException();
-        actionName = actionName[..^"Request".Length];
+        // Most devices send "ActionRequest", but some real-world devices omit the suffix.
+        if (actionName.EndsWith("Request", StringComparison.OrdinalIgnoreCase))
+            actionName = actionName[..^"Request".Length];
         IReadOnlyDictionary<string, string> arguments = actionElement.Elements()
             .ToDictionary(e => e.Name.LocalName, e => e.Value);
         return (actionName, arguments);

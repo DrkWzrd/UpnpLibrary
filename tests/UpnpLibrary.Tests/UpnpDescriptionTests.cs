@@ -1,7 +1,5 @@
-using System.Collections.Immutable;
 using System.Xml.Linq;
 using UpnpLibrary.Uda.Common;
-using Xunit;
 
 namespace UpnpLibrary.Tests;
 
@@ -73,7 +71,7 @@ public class UpnpDescriptionTests
     public void Parse_ResolvesRelativeUrls()
     {
         UpnpDescription desc = Parse();
-        var services = desc.RootDevice.ServiceList ?? ImmutableArray<UpnpService>.Empty;
+        var services = desc.RootDevice.ServiceList ?? [];
         UpnpService svc = services.AsSpan()[0];
         Assert.Equal(new Uri("http://192.168.0.10:80/power.xml"), svc.ScpdUrl);
         Assert.Equal(new Uri("http://192.168.0.10:80/power"), svc.ControlUrl);

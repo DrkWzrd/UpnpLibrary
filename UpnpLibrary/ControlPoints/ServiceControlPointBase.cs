@@ -1,4 +1,4 @@
-﻿using System.Collections.Immutable;
+using System.Collections.Immutable;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Mime;
@@ -13,7 +13,7 @@ using UpnpLibrary.Uda.Common.Control.Actions;
 using UpnpLibrary.Uda.Common.Control.Responses;
 using UpnpLibrary.Uda.Common.Control.Responses.Contents;
 using UpnpLibrary.Uda.Common.Error;
-using UpnpLibrary.Uda.Common.Eventing.Responses;
+using UpnpLibrary.Uda.Common.Eventing;
 using UpnpLibrary.Uda.Common.SCP;
 
 namespace UpnpLibrary.ControlPoints;

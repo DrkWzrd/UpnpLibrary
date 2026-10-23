@@ -1,8 +1,6 @@
-using System.Collections.Immutable;
 using System.Xml.Linq;
 using UpnpLibrary.Uda.Common;
 using UpnpLibrary.Uda.Common.SCP;
-using Xunit;
 
 namespace UpnpLibrary.Tests;
 
@@ -49,6 +47,7 @@ public class ScpDefinitionTests
           </serverState>
         </scpd>
         """;
+    private static readonly string[] Parse_ExtractAllowedValueList_Expected = ["0", "1"];
 
     private static ServiceControlPointDefinition Parse()
         => ServiceControlPointDefinition.Parse(XElement.Parse(ScpdXml));
@@ -63,18 +62,18 @@ public class ScpDefinitionTests
     public void Parse_ExtractsActions()
     {
         ServiceControlPointDefinition def = Parse();
-        var actions = def.ActionList ?? ImmutableArray<ScpAction>.Empty;
+        var actions = def.ActionList ?? [];
         Assert.Equal(2, actions.Length);
         var first = actions.AsSpan()[0];
         Assert.Equal("SetTarget", first.Name);
-        Assert.Single(first.ArgumentList ?? ImmutableArray<ScpActionArgument>.Empty);
+        Assert.Single(first.ArgumentList ?? []);
     }
 
     [Fact]
     public void Parse_ExtractsAllowedValueList()
     {
         ScpStateVariable target = Parse().ServiceStateTable.Single(v => v.Name == "Target");
-        Assert.Equal(new[] { "0", "1" }, target.AllowedValues);
+        Assert.Equal(Parse_ExtractAllowedValueList_Expected, target.AllowedValues);
     }
 
     [Fact]

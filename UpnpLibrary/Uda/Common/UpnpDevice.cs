@@ -87,14 +87,15 @@ public record UpnpDevice(
         string manufacturer = element.Element(element.GetDefaultNamespace() + "manufacturer")?.Value ?? throw new InvalidDataException();
         Uri? manufacturerUrl = Uri.TryCreate(element.Element(element.GetDefaultNamespace() + "manufacturerURL")?.Value, default, out Uri? manu) ? manu : null;
         string? modelDescription = element.Element(element.GetDefaultNamespace() + "modelDescription")?.Value;
-        string modelName = element.Element(element.GetDefaultNamespace() + "modelName")?.Value ?? throw new InvalidDataException();
+        // Real-world devices sometimes omit modelName; treat it as optional.
+        string modelName = element.Element(element.GetDefaultNamespace() + "modelName")?.Value ?? "";
         string? modelNumber = element.Element(element.GetDefaultNamespace() + "modelNumber")?.Value;
         Uri? modelUrl = Uri.TryCreate(element.Element(element.GetDefaultNamespace() + "modelURL")?.Value, default, out Uri? mod) ? mod : null;
         string? serialNumber = element.Element(element.GetDefaultNamespace() + "serialNumber")?.Value;
         string udn = element.Element(element.GetDefaultNamespace() + "UDN")?.Value ?? throw new InvalidDataException();
         string? upc = element.Element(element.GetDefaultNamespace() + "UPC")?.Value;
         XElement? iconListElement = element.Element(element.GetDefaultNamespace() + "iconList");
-        ImmutableArray<UpnpIcon>? iconList = iconListElement?.Elements("icon").Select(UpnpIcon.Parse).ToImmutableArray();
+        ImmutableArray<UpnpIcon>? iconList = iconListElement?.Elements(element.GetDefaultNamespace() + "icon").Select(xE => UpnpIcon.Parse(xE, baseUrl)).ToImmutableArray();
         XElement? serviceListElement = element.Element(element.GetDefaultNamespace() + "serviceList");
         ImmutableArray<UpnpService>? services = serviceListElement?.Elements(element.GetDefaultNamespace() + "service").Select(xE => UpnpService.Parse(xE, baseUrl)).ToImmutableArray();
         XElement? deviceListElement = element.Element(element.GetDefaultNamespace() + "deviceList");

@@ -34,7 +34,7 @@ public sealed class UpnpDeviceServer : IAsyncDisposable
     {
         get
         {
-            return _description.RootDevice.ServiceList ?? ImmutableArray<UpnpService>.Empty;
+            return _description.RootDevice.ServiceList ?? [];
         }
     }
 
@@ -56,7 +56,7 @@ public sealed class UpnpDeviceServer : IAsyncDisposable
     public Task StartAsync(CancellationToken token = default)
     {
         _listener.Start();
-        _requestLoop = Task.Run(RequestLoopAsync);
+        _requestLoop = Task.Run(RequestLoopAsync, token);
         return _ssdp.StartAsync(token);
     }
 

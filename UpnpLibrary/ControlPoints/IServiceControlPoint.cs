@@ -1,7 +1,7 @@
-﻿using UpnpLibrary.ControlPoints.Actions;
+using UpnpLibrary.ControlPoints.Actions;
 using UpnpLibrary.Uda.Common;
 using UpnpLibrary.Uda.Common.Control.Responses;
-using UpnpLibrary.Uda.Common.Eventing.Responses;
+using UpnpLibrary.Uda.Common.Eventing;
 using UpnpLibrary.Uda.Common.SCP;
 
 namespace UpnpLibrary.ControlPoints;

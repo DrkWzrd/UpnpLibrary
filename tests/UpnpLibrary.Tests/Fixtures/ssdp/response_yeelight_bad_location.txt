@@ -1,0 +1,6 @@
+HTTP/1.1 200 OK
+Cache-Control: max-age=3600
+Date:
+Ext:
+Location: yeelight://not.an.ip:55443
+Server: POSIX UPnP/1.0 YGLC/1
