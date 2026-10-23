@@ -48,14 +48,14 @@ internal abstract partial class ServiceControlPointBase : IServiceControlPoint
     }
 
     // --- Virtual Hooks for Version Specifics ---
-    protected virtual void ValidateActionArguments(Uda.Common.Control.Actions.Action action) { }
+    protected virtual void ValidateActionArguments(Uda.Common.Control.Actions.UdaAction action) { }
     protected virtual void AddCustomHeaders(HttpRequestMessage request) { }
     protected virtual void ConfigureSubscriptionHeaders(HttpRequestMessage request, IEnumerable<string>? requestedVariables) { }
 
     // --- Core Action Logic ---
     public virtual async Task<ActionResponse> SendActionRequestAsync(IAction action, CancellationToken token = default)
     {
-        Uda.Common.Control.Actions.Action act = action.GetAction(ServiceType);
+        Uda.Common.Control.Actions.UdaAction act = action.GetAction(ServiceType);
         ValidateActionArguments(act);
 
         HttpRequestMessage request = BuildActionRequest(act);
@@ -140,7 +140,7 @@ internal abstract partial class ServiceControlPointBase : IServiceControlPoint
 
     // --- Helpers ---
 
-    protected HttpRequestMessage BuildActionRequest(Uda.Common.Control.Actions.Action action)
+    protected HttpRequestMessage BuildActionRequest(Uda.Common.Control.Actions.UdaAction action)
     {
         HttpRequestMessage request = new(HttpMethod.Post, ControlUrl)
         {
@@ -152,7 +152,7 @@ internal abstract partial class ServiceControlPointBase : IServiceControlPoint
         return request;
     }
 
-    private static StringContent BuildContent(Uda.Common.Control.Actions.Action action)
+    private static StringContent BuildContent(Uda.Common.Control.Actions.UdaAction action)
     {
         string contentBody = action.ActionName == "QueryStateVariable"
             ? GetSoapEnvelopeBodyQuery(action.InArguments?["varName"] ?? throw new InvalidOperationException())
@@ -239,7 +239,7 @@ internal abstract partial class ServiceControlPointBase : IServiceControlPoint
                 """;
     }
 
-    private static string GetSoapEnvelopeBody(Uda.Common.Control.Actions.Action action)
+    private static string GetSoapEnvelopeBody(Uda.Common.Control.Actions.UdaAction action)
     {
         StringBuilder builder = new(256);
         XmlWriterSettings settings = new()

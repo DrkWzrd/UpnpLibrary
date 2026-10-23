@@ -25,7 +25,7 @@ internal class ServiceControlPoint1_1 : ServiceControlPointBase
         : base(service, definition, client, appName, appVersion, handleClient) { }
 
     // 1.1 supports IPv4 and IPv6
-    protected override void ValidateActionArguments(Uda.Common.Control.Actions.Action action)
+    protected override void ValidateActionArguments(Uda.Common.Control.Actions.UdaAction action)
     {
         if (action.InArguments?.Values.Any(v => v is IPAddress a &&
             a.AddressFamily != AddressFamily.InterNetwork &&

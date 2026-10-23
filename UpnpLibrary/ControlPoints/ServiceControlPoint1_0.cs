@@ -15,7 +15,7 @@ internal class ServiceControlPoint1_0 : ServiceControlPointBase
         : base(service, definition, client, appName, appVersion, handleClient) { }
 
     // 1.0 Restriction: IPv4 only
-    protected override void ValidateActionArguments(Uda.Common.Control.Actions.Action action)
+    protected override void ValidateActionArguments(Uda.Common.Control.Actions.UdaAction action)
     {
         if (action.InArguments?.Values.Any(v => v is IPAddress a && a.AddressFamily != AddressFamily.InterNetwork) ?? false)
         {
@@ -26,7 +26,7 @@ internal class ServiceControlPoint1_0 : ServiceControlPointBase
     // 1.0 Specific: M-POST Fallback
     public override async Task<ActionResponse> SendActionRequestAsync(IAction action, CancellationToken token = default)
     {
-        Uda.Common.Control.Actions.Action act = action.GetAction(ServiceType);
+        Uda.Common.Control.Actions.UdaAction act = action.GetAction(ServiceType);
         ValidateActionArguments(act);
 
         HttpRequestMessage request = BuildActionRequest(act);
@@ -43,7 +43,7 @@ internal class ServiceControlPoint1_0 : ServiceControlPointBase
         return await ParseActionResponse(response, queryName, token);
     }
 
-    private static HttpRequestMessage GetSecondHttpRequest(Uda.Common.Control.Actions.Action action, HttpRequestMessage original)
+    private static HttpRequestMessage GetSecondHttpRequest(Uda.Common.Control.Actions.UdaAction action, HttpRequestMessage original)
     {
         HttpRequestMessage request = new()
         {

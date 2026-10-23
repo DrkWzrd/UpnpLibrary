@@ -13,9 +13,9 @@ public sealed class CustomAction : IAction
         _inArguments = inArguments;
     }
 
-    Uda.Common.Control.Actions.Action IAction.GetAction(UpnpType serviceType)
+    Uda.Common.Control.Actions.UdaAction IAction.GetAction(UpnpType serviceType)
     {
-        return new Uda.Common.Control.Actions.Action(serviceType.ToString(), _actionName, _inArguments);
+        return new Uda.Common.Control.Actions.UdaAction(serviceType.ToString(), _actionName, _inArguments);
     }
 
 }
