@@ -21,8 +21,8 @@ internal class ServiceControlPoint1_1 : ServiceControlPointBase
         OsInfo = new ProductInfoHeaderValue(osName, osVersion);
     }
 
-    public ServiceControlPoint1_1(UpnpService service, ServiceControlPointDefinition definition, HttpClient client, string appName, string appVersion)
-        : base(service, definition, client, appName, appVersion) { }
+    public ServiceControlPoint1_1(UpnpService service, ServiceControlPointDefinition definition, HttpClient client, string appName, string appVersion, bool handleClient = false)
+        : base(service, definition, client, appName, appVersion, handleClient) { }
 
     // 1.1 supports IPv4 and IPv6
     protected override void ValidateActionArguments(Uda.Common.Control.Actions.Action action)

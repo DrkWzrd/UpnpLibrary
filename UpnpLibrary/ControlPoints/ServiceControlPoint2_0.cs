@@ -8,8 +8,8 @@ internal class ServiceControlPoint2_0 : ServiceControlPoint1_1
 {
     private static readonly ProductInfoHeaderValue UpnpInfo20 = new("UPnP", "2.0");
 
-    public ServiceControlPoint2_0(UpnpService service, ServiceControlPointDefinition definition, HttpClient client, string appName, string appVersion)
-        : base(service, definition, client, appName, appVersion) { }
+    public ServiceControlPoint2_0(UpnpService service, ServiceControlPointDefinition definition, HttpClient client, string appName, string appVersion, bool handleClient = false)
+        : base(service, definition, client, appName, appVersion, handleClient) { }
 
     protected override void AddCustomHeaders(HttpRequestMessage request)
     {
