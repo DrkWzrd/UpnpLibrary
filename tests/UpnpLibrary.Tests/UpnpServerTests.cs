@@ -326,4 +326,107 @@ public class UpnpServerTests
             await server.DisposeAsync();
         }
     }
+
+    [Fact]
+    public void Ssdp_BuildNotify_Ipv6Host()
+    {
+        string notify = SsdpServer.BuildNotify($"uuid:{Uuid}::upnp:rootdevice", "upnp:rootdevice", $"uuid:{Uuid}:notify",
+            new Uri("http://localhost:18080/"), "TestServer/1.0", 7, 1800, Utils.MulticastEPv6);
+        Assert.Contains("HOST: [ff02::fd]:1900", notify);
+    }
+
+    [Fact]
+    public async Task Eventing_EventIncludesTimeoutHeader()
+    {
+        int callbackPort = GetFreePort();
+        HttpListener callbackListener = new();
+        callbackListener.Prefixes.Add($"http://localhost:{callbackPort}/");
+        callbackListener.Start();
+
+        using UpnpEventServer events = new($"uuid:{Uuid}");
+        try
+        {
+            Task<HttpListenerContext> eventTask = callbackListener.GetContextAsync();
+            (string sid, _) = events.Subscribe((UpnpType)PowerUrn, new Uri($"http://localhost:{callbackPort}/cb"), TimeSpan.FromSeconds(3600));
+
+            Task<int> sentTask = events.SendEventAsync((UpnpType)PowerUrn, new Dictionary<string, string> { { "Target", "1" } });
+
+            HttpListenerContext eventContext = await eventTask;
+            Assert.Equal("second-3600", eventContext.Request.Headers["TIMEOUT"]);
+            eventContext.Response.StatusCode = 200;
+            eventContext.Response.Close();
+
+            Assert.Equal(1, await sentTask);
+        }
+        finally
+        {
+            callbackListener.Stop();
+            callbackListener.Close();
+        }
+    }
+
+    [Fact]
+    public async Task Eventing_PrunesSubscriberAfterRepeatedFailures()
+    {
+        // A closed port: every delivery fails.
+        int deadPort = GetFreePort();
+        using UpnpEventServer events = new($"uuid:{Uuid}");
+
+        events.Subscribe((UpnpType)PowerUrn, new Uri($"http://localhost:{deadPort}/cb"), TimeSpan.FromHours(1));
+        Assert.Equal(1, events.SubscriberCount((UpnpType)PowerUrn));
+
+        for (int i = 0; i < UpnpEventServer.MaxConsecutiveFailures - 1; i++)
+        {
+            await events.SendEventAsync((UpnpType)PowerUrn, new Dictionary<string, string> { { "Target", "1" } });
+        }
+        Assert.Equal(1, events.SubscriberCount((UpnpType)PowerUrn));
+
+        await events.SendEventAsync((UpnpType)PowerUrn, new Dictionary<string, string> { { "Target", "1" } });
+        Assert.Equal(0, events.SubscriberCount((UpnpType)PowerUrn));
+    }
+
+    [Fact]
+    public void Eventing_RenewalExtendsSubscription()
+    {
+        using UpnpEventServer events = new($"uuid:{Uuid}");
+        (string sid, _) = events.Subscribe((UpnpType)PowerUrn, new Uri("http://localhost:18080/cb"), TimeSpan.FromSeconds(10));
+        DateTimeOffset firstExpiry = events.TryGetSubscription(sid, out UpnpEventServer.Subscription? sub) ? sub!.Expires : DateTimeOffset.MinValue;
+
+        // Renewal with the same SID keeps the SID and pushes the expiry further out.
+        (string renewedSid, TimeSpan timeout) = events.Subscribe((UpnpType)PowerUrn, new Uri("http://localhost:18080/cb"), TimeSpan.FromHours(1), sid);
+        Assert.Equal(sid, renewedSid);
+        Assert.Equal(TimeSpan.FromHours(1), timeout);
+        Assert.True(events.TryGetSubscription(sid, out sub));
+        Assert.True(sub!.Expires > firstExpiry);
+
+        // A renewal against a different service is rejected and creates a new SID.
+        (string otherSid, _) = events.Subscribe((UpnpType)"urn:upnp-org:service:rendering:1", new Uri("http://localhost:18080/cb"), TimeSpan.FromHours(1), sid);
+        Assert.NotEqual(sid, otherSid);
+    }
+
+    [Fact]
+    public async Task Server_SupportsKeepAliveAndHead()
+    {
+        int port = GetFreePort();
+        Uri baseUri = new($"http://localhost:{port}/");
+        UpnpDeviceServer server = new(port, "localhost", BuildDescription(baseUri), ActionHandler);
+        await server.StartAsync();
+        try
+        {
+            using HttpClient client = new();
+            HttpResponseMessage getResponse = await client.GetAsync(baseUri);
+            Assert.Equal(HttpStatusCode.OK, getResponse.StatusCode);
+            string[] connection = getResponse.Headers.TryGetValues("Connection", out IEnumerable<string>? conn) ? conn.ToArray() : [];
+            Assert.DoesNotContain("close", connection, StringComparer.OrdinalIgnoreCase);
+
+            HttpResponseMessage headResponse = await client.SendAsync(new HttpRequestMessage(HttpMethod.Head, baseUri));
+            Assert.Equal(HttpStatusCode.OK, headResponse.StatusCode);
+            Assert.Equal(getResponse.Content.Headers.ContentLength, headResponse.Content.Headers.ContentLength);
+            Assert.Equal(0, (await headResponse.Content.ReadAsByteArrayAsync()).Length);
+        }
+        finally
+        {
+            await server.DisposeAsync();
+        }
+    }
 }

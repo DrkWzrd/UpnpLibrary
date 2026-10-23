@@ -18,10 +18,9 @@ public sealed class SsdpServer : IAsyncDisposable
     private readonly ImmutableArray<UpnpType> _services;
     private readonly int _maxAge;
     private readonly string _server;
-    private UdpClient? _socket;
+    private readonly List<UdpClient> _sockets = new();
     private CancellationTokenSource? _cts;
-    private Task? _receiveLoop;
-    private Task? _refreshLoop;
+    private List<Task>? _loops;
     private int _bootId;
 
     public SsdpServer(Uri location, UniqueDeviceName udn, IEnumerable<UpnpType> services, int maxAgeSeconds = 1800, string? serverHeader = null)
@@ -35,27 +34,42 @@ public sealed class SsdpServer : IAsyncDisposable
 
     public Task StartAsync(CancellationToken token = default)
     {
-        if (_socket is not null)
+        if (_cts is not null)
             throw new InvalidOperationException("The SSDP server is already started.");
 
-        UdpClient socket = new(AddressFamily.InterNetwork);
-        socket.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
-        socket.Client.Bind(new IPEndPoint(IPAddress.Any, 0));
+        _sockets.Add(CreateSocket(AddressFamily.InterNetwork, Utils.MulticastEP.Address));
         try
         {
-            socket.JoinMulticastGroup(Utils.MulticastEP.Address);
+            _sockets.Add(CreateSocket(AddressFamily.InterNetworkV6, Utils.MulticastEPv6.Address));
+        }
+        catch
+        {
+            // IPv6 is unavailable on this machine: continue with IPv4 advertisement only.
+        }
+        _cts = new CancellationTokenSource();
+        _bootId = Random.Shared.Next(1, int.MaxValue);
+        _loops = _sockets.Select(socket => Task.Run(() => ReceiveLoopAsync(socket, _cts.Token))).ToList();
+        _loops.Add(Task.Run(() => RefreshLoopAsync(_cts.Token)));
+        return SendAliveAsync();
+    }
+
+    private static UdpClient CreateSocket(AddressFamily family, IPAddress multicast)
+    {
+        UdpClient socket = new(family);
+        socket.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+        socket.Client.Bind(family == AddressFamily.InterNetwork
+            ? new IPEndPoint(IPAddress.Any, 0)
+            : new IPEndPoint(IPAddress.IPv6Any, 0));
+        try
+        {
+            socket.JoinMulticastGroup(multicast);
         }
         catch (SocketException)
         {
             // Best effort: without the multicast group M-SEARCH requests are not seen,
             // but direct access (description/control/eventing) keeps working.
         }
-        _socket = socket;
-        _cts = new CancellationTokenSource();
-        _bootId = Random.Shared.Next(1, int.MaxValue);
-        _receiveLoop = Task.Run(() => ReceiveLoopAsync(_cts.Token));
-        _refreshLoop = Task.Run(() => RefreshLoopAsync(_cts.Token));
-        return SendAliveAsync();
+        return socket;
     }
 
     public async ValueTask DisposeAsync()
@@ -64,16 +78,16 @@ public sealed class SsdpServer : IAsyncDisposable
         if (cts is null)
             return;
 
-        UdpClient? socket = _socket;
-        if (socket is not null)
+        foreach (UdpClient socket in _sockets)
         {
             try
             {
+                IPEndPoint target = MulticastTarget(socket);
                 foreach ((string usn, string nt) in Advertisements)
                 {
-                    string message = BuildNotify(usn, nt, $"{nt}:cancel", _location, _server, _bootId, 0);
+                    string message = BuildNotify(usn, nt, $"{nt}:cancel", _location, _server, _bootId, 0, target);
                     byte[] buffer = Encoding.UTF8.GetBytes(message);
-                    await socket.SendAsync(buffer, buffer.Length, Utils.MulticastEP);
+                    await socket.SendAsync(buffer, buffer.Length, target);
                 }
             }
             catch
@@ -83,26 +97,30 @@ public sealed class SsdpServer : IAsyncDisposable
         }
 
         cts.Cancel();
-        if (_receiveLoop is not null)
+        if (_loops is not null)
         {
-            try { await _receiveLoop; } catch { /* expected on shutdown */ }
-        }
-        if (_refreshLoop is not null)
-        {
-            try { await _refreshLoop; } catch { /* expected on shutdown */ }
+            foreach (Task loop in _loops)
+            {
+                try { await loop; } catch { /* expected on shutdown */ }
+            }
         }
         cts.Dispose();
-        socket?.Dispose();
+        foreach (UdpClient socket in _sockets)
+            socket.Dispose();
+        _sockets.Clear();
     }
 
     private async Task SendAliveAsync()
     {
-        UdpClient socket = _socket ?? throw new InvalidOperationException("The SSDP server is not started.");
-        foreach ((string usn, string nt) in Advertisements)
+        foreach (UdpClient socket in _sockets)
         {
-            string message = BuildNotify(usn, nt, $"{_udn.Uuid}:notify", _location, _server, _bootId, _maxAge);
-            byte[] buffer = Encoding.UTF8.GetBytes(message);
-            await socket.SendAsync(buffer, buffer.Length, Utils.MulticastEP);
+            IPEndPoint target = MulticastTarget(socket);
+            foreach ((string usn, string nt) in Advertisements)
+            {
+                string message = BuildNotify(usn, nt, $"{_udn.Uuid}:notify", _location, _server, _bootId, _maxAge, target);
+                byte[] buffer = Encoding.UTF8.GetBytes(message);
+                await socket.SendAsync(buffer, buffer.Length, target);
+            }
         }
     }
 
@@ -118,9 +136,13 @@ public sealed class SsdpServer : IAsyncDisposable
         }
     }
 
-    private async Task ReceiveLoopAsync(CancellationToken token)
+    private static IPEndPoint MulticastTarget(UdpClient socket)
+        => socket.Client.AddressFamily == AddressFamily.InterNetwork
+            ? Utils.MulticastEP
+            : Utils.MulticastEPv6;
+
+    private async Task ReceiveLoopAsync(UdpClient socket, CancellationToken token)
     {
-        UdpClient socket = _socket ?? throw new InvalidOperationException("The SSDP server is not started.");
         while (!token.IsCancellationRequested)
         {
             UdpReceiveResult result;
@@ -186,11 +208,11 @@ public sealed class SsdpServer : IAsyncDisposable
         }
     }
 
-    internal static string BuildNotify(string usn, string nt, string nts, Uri location, string server, int bootId, int maxAgeSeconds)
+    internal static string BuildNotify(string usn, string nt, string nts, Uri location, string server, int bootId, int maxAgeSeconds, IPEndPoint? host = null)
     {
         StringBuilder sb = new(512);
         _ = sb.Append("NOTIFY * HTTP/1.1\r\n");
-        _ = sb.Append($"HOST: {Utils.MulticastEP}\r\n");
+        _ = sb.Append($"HOST: {host ?? Utils.MulticastEP}\r\n");
         _ = sb.Append($"CACHE-CONTROL: max-age={maxAgeSeconds}\r\n");
         _ = sb.Append($"LOCATION: {location}\r\n");
         _ = sb.Append($"SERVER: {server}\r\n");

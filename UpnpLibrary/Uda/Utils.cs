@@ -11,6 +11,7 @@ public static class Utils
 {
     public static readonly IPEndPoint MulticastEventingEP = IPEndPoint.Parse("239.255.255.246:7900");
     public static readonly IPEndPoint MulticastEP = IPEndPoint.Parse("239.255.255.250:1900");
+    public static readonly IPEndPoint MulticastEPv6 = IPEndPoint.Parse("[ff02::fd]:1900");
 
     public static readonly XNamespace SoapEnvelopeNs = XNamespace.Get("http://schemas.xmlsoap.org/soap/envelope/");
     public static readonly XNamespace UpnpService1_0Ns = XNamespace.Get("urn:schemas-upnp-org:service-1-0");

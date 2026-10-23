@@ -93,18 +93,19 @@ public sealed class UpnpDeviceServer : IAsyncDisposable
         try
         {
             string path = request.Url?.AbsolutePath ?? "/";
-            if (request.HttpMethod == "GET")
+            bool headOnly = request.HttpMethod == "HEAD";
+            if (request.HttpMethod == "GET" || headOnly)
             {
                 if (path == "/" || path == "/description.xml")
                 {
-                    WriteXml(response, UpnpDescriptionXmlWriter.WriteDescription(_description));
+                    WriteXml(response, UpnpDescriptionXmlWriter.WriteDescription(_description), headOnly);
                     return;
                 }
                 foreach (UpnpService service in Services)
                 {
                     if (path == service.ScpdUrl.AbsolutePath && _scps.TryGetValue(service.ServiceType, out ServiceControlPointDefinition? scp))
                     {
-                        WriteXml(response, UpnpDescriptionXmlWriter.WriteScp(scp));
+                        WriteXml(response, UpnpDescriptionXmlWriter.WriteScp(scp), headOnly);
                         return;
                     }
                 }
@@ -182,7 +183,8 @@ public sealed class UpnpDeviceServer : IAsyncDisposable
                 return;
             }
             TimeSpan timeout = ParseTimeout(request.Headers["TIMEOUT"]) ?? TimeSpan.FromHours(1);
-            (string sid, _) = _events.Subscribe(service.ServiceType, callbackUrl, timeout);
+            // A SUBSCRIBE carrying an SID is a renewal: it extends the existing subscription.
+            (string sid, _) = _events.Subscribe(service.ServiceType, callbackUrl, timeout, request.Headers["SID"]);
             response.StatusCode = 200;
             response.Headers.Add("SID", sid);
             response.Headers.Add("TIMEOUT", $"second-{(int)timeout.TotalSeconds}");
@@ -202,13 +204,15 @@ public sealed class UpnpDeviceServer : IAsyncDisposable
         }
     }
 
-    private static void WriteXml(HttpListenerResponse response, string xml)
+    private static void WriteXml(HttpListenerResponse response, string xml, bool headOnly = false)
     {
         byte[] buffer = Encoding.UTF8.GetBytes(xml);
         response.StatusCode = 200;
         response.ContentType = "text/xml";
         response.ContentLength64 = buffer.Length;
-        response.OutputStream.Write(buffer, 0, buffer.Length);
+        response.KeepAlive = true;
+        if (!headOnly)
+            response.OutputStream.Write(buffer, 0, buffer.Length);
         response.Close();
     }
 

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using UpnpLibrary.Uda.Common;
 
@@ -6,20 +7,42 @@ namespace UpnpLibrary.Server;
 
 /// <summary>
 /// Eventing server role: tracks SUBSCRIBE/UNSUBSCRIBE per service and pushes
-/// NOTIFY events with an incrementing SEQ number to every active subscriber.
+/// NOTIFY events with an incrementing SEQ number and a TIMEOUT header to every
+/// active subscriber. Subscriptions that fail repeatedly are pruned.
 /// </summary>
 public sealed class UpnpEventServer : IDisposable
 {
+    /// <summary>A subscriber that misses this many consecutive event deliveries is dropped.</summary>
+    public const int MaxConsecutiveFailures = 3;
+
+    public sealed class Subscription
+    {
+        public Subscription(string sid, Uri callbackUrl, UpnpType service, DateTimeOffset expires)
+        {
+            Sid = sid;
+            CallbackUrl = callbackUrl;
+            Service = service;
+            Expires = expires;
+        }
+
+        public string Sid { get; }
+
+        public Uri CallbackUrl { get; }
+
+        public UpnpType Service { get; }
+
+        public DateTimeOffset Expires { get; internal set; }
+
+        public bool IsExpired => Expires <= DateTimeOffset.UtcNow;
+
+        internal int ConsecutiveFailures { get; set; }
+    }
+
     private readonly UniqueDeviceName _udn;
     private readonly HttpClient _client;
     private readonly bool _ownsClient;
     private readonly ConcurrentDictionary<string, Subscription> _subscribers = new();
     private readonly Dictionary<UpnpType, uint> _sequenceNumbers = new();
-
-    public sealed record Subscription(string Sid, Uri CallbackUrl, UpnpType Service, DateTimeOffset Expires)
-    {
-        public bool IsExpired => Expires <= DateTimeOffset.UtcNow;
-    }
 
     public UpnpEventServer(UniqueDeviceName udn, HttpClient? client = null)
     {
@@ -28,11 +51,18 @@ public sealed class UpnpEventServer : IDisposable
         _client = client ?? new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
     }
 
-    public (string sid, TimeSpan timeout) Subscribe(UpnpType service, Uri callbackUrl, TimeSpan timeout)
+    /// <summary>Creates a new subscription, or renews an existing one when its SID is supplied.</summary>
+    public (string sid, TimeSpan timeout) Subscribe(UpnpType service, Uri callbackUrl, TimeSpan timeout, string? sid = null)
     {
-        string sid = $"uuid:{Guid.NewGuid():N}";
-        _subscribers[sid] = new Subscription(sid, callbackUrl, service, DateTimeOffset.UtcNow + timeout);
-        return (sid, timeout);
+        if (sid is not null && _subscribers.TryGetValue(sid, out Subscription? existing) && existing.Service == service)
+        {
+            existing.Expires = DateTimeOffset.UtcNow + timeout;
+            existing.ConsecutiveFailures = 0;
+            return (sid, timeout);
+        }
+        string newSid = $"uuid:{Guid.NewGuid():N}";
+        _subscribers[newSid] = new Subscription(newSid, callbackUrl, service, DateTimeOffset.UtcNow + timeout);
+        return (newSid, timeout);
     }
 
     public bool Unsubscribe(string sid)
@@ -50,6 +80,9 @@ public sealed class UpnpEventServer : IDisposable
         }
         return count;
     }
+
+    internal bool TryGetSubscription(string sid, [NotNullWhen(true)] out Subscription? subscription)
+        => _subscribers.TryGetValue(sid, out subscription);
 
     /// <summary>Sends a NOTIFY event to every active subscriber of the service. Returns the number of deliveries that succeeded.</summary>
     public async Task<int> SendEventAsync(UpnpType service, IReadOnlyDictionary<string, string> values, CancellationToken token = default)
@@ -82,15 +115,25 @@ public sealed class UpnpEventServer : IDisposable
                 request.Headers.Add("USN", $"{_udn}::{service}");
                 request.Headers.Add("SEQ", seq.ToString());
                 request.Headers.Add("SID", sub.Sid);
+                request.Headers.Add("TIMEOUT", $"second-{Math.Max(1, (int)Math.Round((sub.Expires - DateTimeOffset.UtcNow).TotalSeconds, MidpointRounding.AwayFromZero))}");
                 request.Content = new StringContent(BuildEventBody(values), Encoding.UTF8, "text/xml");
                 using HttpResponseMessage response = await _client.SendAsync(request, token);
                 if (response.IsSuccessStatusCode)
+                {
                     sent++;
+                    sub.ConsecutiveFailures = 0;
+                }
+                else
+                {
+                    sub.ConsecutiveFailures++;
+                }
             }
             catch
             {
-                // Unreachable subscriber: keep the subscription (it may be transient).
+                sub.ConsecutiveFailures++;
             }
+            if (sub.ConsecutiveFailures >= MaxConsecutiveFailures)
+                _subscribers.TryRemove(sub.Sid, out _);
         }
         foreach (Subscription sub in expired)
             _subscribers.TryRemove(sub.Sid, out _);
