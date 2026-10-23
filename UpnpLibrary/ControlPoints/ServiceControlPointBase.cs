@@ -183,7 +183,7 @@ internal abstract partial class ServiceControlPointBase : IServiceControlPoint
         {
             sid = response.Headers.TryGetValues("SID", out IEnumerable<string>? sids) ? sids.FirstOrDefault() : null;
 
-            if (response.Headers.TryGetValues("TIMEOUT", out IEnumerable<string>? timeouts))
+            if (response.Headers.TryGetValues("TIMEOUT", out IEnumerable<string>? timeouts) && timeouts is not null)
             {
                 Match match = TimeoutRegex.Match(timeouts.First());
                 if (match.Success && int.TryParse(match.Groups[1].Value, out int seconds))
@@ -205,16 +205,13 @@ internal abstract partial class ServiceControlPointBase : IServiceControlPoint
         bool isError = response.StatusCode == HttpStatusCode.InternalServerError;
 
         DateTimeOffset date = response.Headers.Date ?? DateTimeOffset.Now;
-        string server = response.Headers.Server?.ToString() ?? throw new InvalidDataException();
+        string server = response.Headers.Server?.ToString() ?? "Unknown";
 
+        // Many real-world devices omit Content-Type or its charset; only
+        // reject when a non-XML media type is explicitly declared.
         MediaTypeHeaderValue? contentType = response.Content.Headers.ContentType;
-        if (contentType is null
-            || contentType.MediaType != MediaTypeNames.Text.Xml
-            || contentType.CharSet is null
-            || !contentType.CharSet.Contains(Encoding.UTF8.WebName, StringComparison.InvariantCultureIgnoreCase))
-        {
+        if (contentType is not null && !contentType.MediaType.Contains(MediaTypeNames.Text.Xml, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException();
-        }
 
         Stream stream = await response.Content.ReadAsStreamAsync(token);
         XDocument xmlContent = await XDocument.LoadAsync(stream, LoadOptions.None, token);
@@ -316,7 +313,7 @@ internal abstract partial class ServiceControlPointBase : IServiceControlPoint
 
         XElement body = responseContentRoot.Element(Utils.SoapEnvelopeNs + "Body") ?? throw new InvalidDataException("No SOAP body found");
 
-        return body.Elements().Single();
+        return body.Elements().FirstOrDefault() ?? throw new InvalidDataException("Empty SOAP body");
     }
 
     public void Dispose()
