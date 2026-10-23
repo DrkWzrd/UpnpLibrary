@@ -34,4 +34,8 @@
         <PackageReference Include="Microsoft.Extensions.Caching.Memory" Version="10.0.13" />
     </ItemGroup>
 
+    <ItemGroup>
+        <InternalsVisibleTo Include="UpnpLibrary.Tests" />
+    </ItemGroup>
+
 </Project>
