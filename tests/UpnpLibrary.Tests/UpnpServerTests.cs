@@ -32,7 +32,7 @@ public class UpnpServerTests
         {
             IsRootDevice = true
         };
-        return new UpnpDescription(new SpecVersion(1, 0), baseUri, device);
+        return new UpnpDescription(SpecVersion.Upnp10, baseUri, device);
     }
 
     private static Task<ActionResponseContent> ActionHandler(UpnpType service, UdaAction action)
@@ -77,7 +77,7 @@ public class UpnpServerTests
     public void ScpXml_RoundTrips()
     {
         ServiceControlPointDefinition scp = new(
-            new SpecVersion(1, 0),
+            SpecVersion.Upnp10,
             [new ScpAction("SetTarget", [new ScpActionArgument("NewTargetValue", ScpActionArgumentDirection.In, false, "Target")])],
             [new ScpStateVariable(true, null, "Target", "boolean", "0", null, null)]);
         string xml = UpnpDescriptionXmlWriter.WriteScp(scp);
@@ -198,7 +198,7 @@ public class UpnpServerTests
         int port = GetFreePort();
         Uri baseUri = new($"http://localhost:{port}/");
         ServiceControlPointDefinition scp = new(
-            new SpecVersion(1, 0), null,
+            SpecVersion.Upnp10, null,
             [new ScpStateVariable(true, null, "Target", "boolean", null, null, null)]);
         UpnpDescription description = BuildDescription(baseUri);
         UpnpDeviceServer server = new(port, "localhost", description, ActionHandler,
@@ -580,7 +580,7 @@ public class UpnpServerTests
         {
             IsRootDevice = true
         };
-        UpnpDescription description = new(new SpecVersion(1, 0), baseUri, device);
+        UpnpDescription description = new(SpecVersion.Upnp10, baseUri, device);
         UpnpDeviceServer server = new(port, "localhost", description, ActionHandler);
         server.SetIcon(icon, iconBytes);
         await server.StartAsync(TestContext.Current.CancellationToken);

@@ -67,7 +67,7 @@ UpnpDevice device = new(
     "uuid:12345678-1234-1234-1234-123456789abc", null,
     [icon], [power], null, null)
 { IsRootDevice = true };
-UpnpDescription description = new(new SpecVersion(2, 0), baseUri, device);
+UpnpDescription description = new(SpecVersion.Upnp20, baseUri, device);
 
 var server = new UpnpDeviceServer(18080, "192.168.1.50", description, HandleAction, scpDefinitions);
 server.SetIcon(icon, File.ReadAllBytes("icon.jpg"));

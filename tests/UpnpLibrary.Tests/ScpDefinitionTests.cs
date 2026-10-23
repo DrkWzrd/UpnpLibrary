@@ -55,7 +55,7 @@ public class ScpDefinitionTests
     [Fact]
     public void Parse_ExtractsSpecVersion()
     {
-        Assert.Equal(new SpecVersion(1, 0), Parse().SpecVersion);
+        Assert.Equal(SpecVersion.Upnp10, Parse().SpecVersion);
     }
 
     [Fact]

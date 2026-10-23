@@ -64,7 +64,7 @@ public class UpnpDescriptionTests
         Assert.Equal("Test Root", desc.RootDevice.FriendlyName);
         Assert.Equal("root-udn", desc.RootDevice.UniqueDeviceName.Uuid);
         Assert.Equal("uuid:root-udn", desc.RootDevice.UniqueDeviceName.ToString());
-        Assert.Equal(new SpecVersion(1, 0), desc.SpecVersion);
+        Assert.Equal(SpecVersion.Upnp10, desc.SpecVersion);
     }
 
     [Fact]
