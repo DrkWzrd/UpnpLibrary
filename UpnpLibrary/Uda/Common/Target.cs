@@ -17,6 +17,9 @@ public record Target
     public Target(string st)
     {
         _st = st;
+        if (st.Equals("ssdp:all", StringComparison.InvariantCultureIgnoreCase)
+            || st.Equals("upnp:event", StringComparison.InvariantCultureIgnoreCase))
+            return;
         if (st.Equals("upnp:rootdevice", StringComparison.InvariantCultureIgnoreCase))
         {
             IsUpnpRootDevice = true;
