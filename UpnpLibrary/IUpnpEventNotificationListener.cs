@@ -15,7 +15,7 @@ public interface IUpnpEventNotificationListener : IDisposable
 
     event EventHandler<UpnpEventNotificationMessage>? NotificationReceived;
 
-    Task StartListeningAsync(string suscriptionIdentifier, TimeSpan duration, CancellationToken token = default);
-    Task RefreshListeningAsync(TimeSpan duration, CancellationToken token = default);
-    Task StopListeningAsync();
+    internal Task StartListeningAsync(string suscriptionIdentifier, TimeSpan duration, CancellationToken token = default);
+    internal Task RefreshListeningAsync(TimeSpan duration, CancellationToken token = default);
+    internal Task StopListeningAsync();
 }

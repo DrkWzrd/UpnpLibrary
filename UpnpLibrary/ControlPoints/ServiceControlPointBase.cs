@@ -209,8 +209,10 @@ internal abstract partial class ServiceControlPointBase : IServiceControlPoint
 
         // Many real-world devices omit Content-Type or its charset; only
         // reject when a non-XML media type is explicitly declared.
-        MediaTypeHeaderValue? contentType = response.Content.Headers.ContentType;
-        if (contentType is not null && !contentType.MediaType.Contains(MediaTypeNames.Text.Xml, StringComparison.OrdinalIgnoreCase))
+        // Many real-world devices omit Content-Type or its charset; only
+        // reject when a non-XML media type is explicitly declared.
+        if (response.Content.Headers.ContentType?.MediaType is string mediaType
+            && !mediaType.Contains(MediaTypeNames.Text.Xml, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException();
 
         Stream stream = await response.Content.ReadAsStreamAsync(token);
@@ -289,11 +291,11 @@ internal abstract partial class ServiceControlPointBase : IServiceControlPoint
 
     private static UpnpError ProcessFaultContent(XElement xElement)
     {
-        string faultCode = xElement.Element("faultcode")!.Value;
+        string faultCode = xElement.Element("faultcode")?.Value ?? throw new InvalidDataException("No faultcode found");
         if (!"s:Client".Equals(faultCode, StringComparison.InvariantCultureIgnoreCase))
             throw new InvalidDataException();
 
-        string faultString = xElement.Element("faultstring")!.Value;
+        string faultString = xElement.Element("faultstring")?.Value ?? throw new InvalidDataException("No faultstring found");
         if (!faultString.Equals("UPnPError", StringComparison.InvariantCultureIgnoreCase))
             throw new InvalidDataException();
 

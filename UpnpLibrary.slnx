@@ -1,0 +1,6 @@
+<Solution>
+  <Folder Name="/Elementos de la solución/">
+    <File Path="PushToGitHub.targets" />
+  </Folder>
+  <Project Path="UpnpLibrary/UpnpLibrary.csproj" />
+</Solution>

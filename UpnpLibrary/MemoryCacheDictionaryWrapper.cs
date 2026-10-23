@@ -7,12 +7,19 @@ namespace UpnpLibrary;
 // MemoryCache is already thread-safe; no external synchronization needed.
 internal class MemoryCacheDictionaryWrapper<K, V> : IReadOnlyDictionary<K, V>
     where K : notnull
+    where V : notnull
 {
     private readonly MemoryCache _cache;
 
     public V this[K key]
     {
-        get => _cache.Get<V>(key)! ?? throw new KeyNotFoundException();
+        get
+        {
+            // A null value means the entry is absent (V is constrained notnull).
+            return _cache.TryGetValue(key, out V? value) && value is not null
+                ? value
+                : throw new KeyNotFoundException();
+        }
     }
 
     public IEnumerable<K> Keys => _cache.Keys.Cast<K>();
@@ -23,7 +30,7 @@ internal class MemoryCacheDictionaryWrapper<K, V> : IReadOnlyDictionary<K, V>
         {
             foreach (K key in Keys)
             {
-                if (_cache.TryGetValue(key, out V? value))
+                if (_cache.TryGetValue(key, out V? value) && value is not null)
                     yield return value;
             }
         }
@@ -42,8 +49,8 @@ internal class MemoryCacheDictionaryWrapper<K, V> : IReadOnlyDictionary<K, V>
     {
         foreach (K key in Keys)
         {
-            if (_cache.TryGetValue(key, out V? value))
-                yield return new KeyValuePair<K, V>(key, value!);
+            if (_cache.TryGetValue(key, out V? value) && value is not null)
+                yield return new KeyValuePair<K, V>(key, value);
         }
     }
 
