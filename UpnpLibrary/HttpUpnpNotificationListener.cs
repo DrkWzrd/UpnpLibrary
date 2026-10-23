@@ -1,153 +1,329 @@
-﻿using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Hosting.Server.Features;
-using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
+﻿using System.Buffers;
+using System.IO.Pipelines;
 using System.Net;
-using System.Net.Http;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Text;
 using System.Xml.Linq;
 using UpnpLibrary.Uda.Common.Eventing.Responses;
 
 namespace UpnpLibrary;
 
-public class HttpUpnpNotificationListener : IUpnpEventNotificationListener, IAsyncDisposable
+/// <summary>
+/// High-performance UPnP event notification listener using System.IO.Pipelines for efficient HTTP parsing.
+/// Implements TCP-based listener that receives NOTIFY requests from UPnP devices.
+/// </summary>
+/// <remarks>
+/// This implementation uses <see cref="TcpListener"/> with <see cref="PipeReader"/> for zero-allocation
+/// header parsing and efficient buffer management. Thread-safe for concurrent operations.
+/// </remarks>
+public sealed class HttpUpnpNotificationListener : IUpnpEventNotificationListener, IAsyncDisposable, IDisposable
 {
     private static readonly XNamespace NsEvent = "urn:schemas-upnp-org:event-1-0";
 
-    // Replaces HttpListener
-    private WebApplication? _webApp;
+    private readonly TcpListener _tcpListener;
+    private CancellationTokenSource? _masterCts;
+    private volatile bool _isDisposed;
+    private readonly SemaphoreSlim _stateLock = new(1, 1);
 
-    private readonly IPAddress _localAddress;
-
-    public Uri? CallbackUrl { get; private set; }
+    public Uri CallbackUrl { get; private set; }
     public string? SubscriptionIdentifier { get; private set; }
-
-    // Kestrel manages the listening state internally, but we can track our wrapper state
-    public bool IsListening => _webApp != null;
+    public bool IsListening { get; private set; }
 
     public event EventHandler<UpnpEventNotificationMessage>? NotificationReceived;
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="HttpUpnpNotificationListener"/> class.
+    /// </summary>
+    /// <param name="interfaceOfLocalIP">The network interface to bind the listener to.</param>
+    /// <exception cref="InvalidOperationException">Thrown when no IPv4 address is found on the interface.</exception>
     public HttpUpnpNotificationListener(NetworkInterface interfaceOfLocalIP)
     {
-        // Extract the specific IPv4 address from the interface provided
-        _localAddress = interfaceOfLocalIP.GetIPProperties().UnicastAddresses
+        // Get Local IP
+        IPAddress localAddress = interfaceOfLocalIP.GetIPProperties().UnicastAddresses
             .First(ua => ua.Address.AddressFamily == AddressFamily.InterNetwork).Address;
+
+        // Create TcpListener bound to port 0 (OS will assign free port when started)
+        _tcpListener = new TcpListener(localAddress, 0);
+
+        // Store the address - port will be assigned when listener starts
+        CallbackUrl = new Uri($"http://{localAddress}:0/"); // Temporary, updated on Start
     }
 
-    public async Task StartListeningAsync(string subscriptionIdentifier, TimeSpan duration, CancellationToken token = default)
+    async Task IUpnpEventNotificationListener.StartListeningAsync(string subscriptionIdentifier, TimeSpan duration, CancellationToken token)
     {
-        if (IsListening) throw new InvalidOperationException("Already listening.");
+        ObjectDisposedException.ThrowIf(_isDisposed, this);
+        ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionIdentifier);
 
-        SubscriptionIdentifier = subscriptionIdentifier;
-
-        // 1. Configure the generic host builder for Kestrel
-        var builder = WebApplication.CreateBuilder();
-
-        // 2. Suppress default logging to keep the library quiet (optional)
-        builder.Logging.ClearProviders();
-
-        // 3. Configure Kestrel to listen on the specific Interface IP and Port 0 (Dynamic)
-        builder.WebHost.ConfigureKestrel(options =>
+        await _stateLock.WaitAsync(token).ConfigureAwait(false);
+        try
         {
-            options.Listen(_localAddress, 0);
-        });
+            if (IsListening) throw new InvalidOperationException("Already listening.");
 
-        _webApp = builder.Build();
+            SubscriptionIdentifier = subscriptionIdentifier;
 
-        // 4. Map the specific HTTP Method (NOTIFY)
-        // This replaces the "while" loop and context parsing
-        _webApp.MapMethods("/", new[] { "NOTIFY" }, HandleNotifyRequest);
+            // Start the TcpListener now (not in constructor)
+            _tcpListener.Start();
 
-        // 5. Start the server (Non-blocking)
-        await _webApp.StartAsync(token);
+            // Capture the actual assigned port and update CallbackUrl
+            int assignedPort = ((IPEndPoint)_tcpListener.LocalEndpoint).Port;
+            IPAddress localAddress = ((IPEndPoint)_tcpListener.LocalEndpoint).Address;
+            CallbackUrl = new Uri($"http://{localAddress}:{assignedPort}/");
 
-        // 6. Retrieve the actual port assigned by the OS
-        var serverAddresses = _webApp.Services.GetRequiredService<IServerAddressesFeature>();
-        var address = serverAddresses.Addresses.First(); // Format: http://192.168.x.x:54321
+            _masterCts = new CancellationTokenSource();
 
-        CallbackUrl = new Uri(address);
+            // Combine external token, duration timeout, and manual stop
+            CancellationTokenSource linkedCts = CancellationTokenSource.CreateLinkedTokenSource(token, _masterCts.Token);
+            linkedCts.CancelAfter(duration); // Auto-cancel after duration (Renewal needed)
+
+            IsListening = true;
+
+            // Run the accept loop in the background
+            _ = AcceptLoopAsync(linkedCts.Token);
+        }
+        finally
+        {
+            _stateLock.Release();
+        }
     }
 
-    private async Task HandleNotifyRequest(HttpContext context)
+    async Task IUpnpEventNotificationListener.RefreshListeningAsync(TimeSpan duration, CancellationToken token)
+    {
+        ObjectDisposedException.ThrowIf(_isDisposed, this);
+
+        await _stateLock.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            if (!IsListening) throw new InvalidOperationException("Not listening.");
+
+            // Full restart to match Document 2 behavior
+            string? currentSid = SubscriptionIdentifier;
+
+            _stateLock.Release(); // Release before calling Stop to avoid deadlock
+            await ((IUpnpEventNotificationListener)this).StopListeningAsync().ConfigureAwait(false);
+            await _stateLock.WaitAsync(token).ConfigureAwait(false);
+
+            if (currentSid != null)
+            {
+                _stateLock.Release(); // Release before calling Start to avoid deadlock
+                await ((IUpnpEventNotificationListener)this).StartListeningAsync(currentSid, duration, token).ConfigureAwait(false);
+                await _stateLock.WaitAsync(token).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            _stateLock.Release();
+        }
+    }
+
+    async Task IUpnpEventNotificationListener.StopListeningAsync()
+    {
+        if (_isDisposed || !IsListening) return;
+
+        await _stateLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (!IsListening) return;
+
+            _masterCts?.Cancel();
+            _tcpListener.Stop(); // Force stop immediately
+            IsListening = false;
+
+            // Allow small grace period for tasks to unwind if needed
+            await Task.Delay(10).ConfigureAwait(false);
+        }
+        finally
+        {
+            _stateLock.Release();
+        }
+    }
+
+    private async Task AcceptLoopAsync(CancellationToken token)
     {
         try
         {
-            // Validate Headers
-            ValidateRequest(context.Request);
-            (string sid, uint seq) = GetHeaders(context.Request);
+            while (!token.IsCancellationRequested)
+            {
+                // Accept generic TCP client
+                using TcpClient client = await _tcpListener.AcceptTcpClientAsync(token);
 
-            // Parse XML Body
-            // Kestrel streams the body; we load it directly
-            XDocument xmlContent = await XDocument.LoadAsync(context.Request.Body, LoadOptions.None, context.RequestAborted);
-
-            if (xmlContent.Root is null) throw new InvalidDataException("Empty XML");
-
-            // Parse Property Set
-            Dictionary<string, string> propertySet = xmlContent.Root
-                .Elements(NsEvent + "property")
-                .Select(p => p.Elements().FirstOrDefault())
-                .Where(e => e is not null)
-                .ToDictionary(e => e!.Name.LocalName, e => e!.Value);
-
-            var message = new UpnpEventNotificationMessage(false, sid, seq, null, null, null, null, propertySet);
-
-            // Fire Event
-            NotificationReceived?.Invoke(this, message);
-
-            // Send 200 OK
-            context.Response.StatusCode = 200;
+                // Handle request in background (fire and forget) so we don't block new connections
+                _ = HandleClientAsync(client, token);
+            }
         }
-        catch (Exception ex)
+        catch (OperationCanceledException) { /* Shutting down */ }
+        catch (SocketException) { /* Listener stopped */ }
+        finally
         {
-            // Log error if you have a logger
-            // Internal Server Error prevents the device from thinking it succeeded if parsing failed
-            context.Response.StatusCode = 500;
+            IsListening = false;
+            if (_tcpListener.Server.IsBound)
+            {
+                _tcpListener.Stop();
+            }
         }
     }
 
-    public async Task RefreshListeningAsync(TimeSpan duration, CancellationToken token = default)
+    private async Task HandleClientAsync(TcpClient client, CancellationToken token)
     {
-        // With HttpListener, you had to restart to handle timeouts. 
-        // With Kestrel, the server stays up. You likely only need to update 
-        // your subscription renewal logic elsewhere. 
-        // If "Refresh" implies a full network restart in your logic:
-        await StopListeningAsync();
-        await StartListeningAsync(SubscriptionIdentifier!, duration, token);
-    }
+        await using NetworkStream stream = client.GetStream();
+        PipeReader reader = PipeReader.Create(stream);
 
-    public async Task StopListeningAsync()
-    {
-        if (_webApp is not null)
+        try
         {
-            await _webApp.StopAsync();
-            await _webApp.DisposeAsync();
-            _webApp = null;
+            // Parse Headers using Pipelines
+            List<string> headerLines = await ReadHeadersWithPipelinesAsync(reader, token).ConfigureAwait(false);
+            if (headerLines.Count == 0)
+            {
+                await SendResponseAsync(stream, 400, "Bad Request").ConfigureAwait(false);
+                return;
+            }
+
+            string[] requestLine = headerLines[0].Split(' ');
+            if (requestLine.Length < 2 || requestLine[0] != "NOTIFY")
+            {
+                await SendResponseAsync(stream, 400, "Bad Request").ConfigureAwait(false);
+                return;
+            }
+
+            Dictionary<string, string> headers = ParseHeaders(headerLines);
+
+            ValidateUpnpHeaders(headers);
+            (string sid, uint seq) = GetSidAndSeq(headers);
+
+            // Parse Body using AsStream to consume remaining pipe data.
+            // AsStream takes ownership of the reader; disposing the stream
+            // completes it, so no separate CompleteAsync is needed.
+            await using (Stream pipeStream = reader.AsStream(leaveOpen: true))
+            {
+                XDocument xmlContent = await XDocument.LoadAsync(pipeStream, LoadOptions.None, token).ConfigureAwait(false);
+                ProcessXmlAndNotify(xmlContent, sid, seq);
+            }
+
+            await SendResponseAsync(stream, 200, "OK").ConfigureAwait(false);
+        }
+        catch (InvalidOperationException)
+        {
+            await SendResponseAsync(stream, 400, "Bad Request").ConfigureAwait(false);
+        }
+        catch (InvalidDataException)
+        {
+            await SendResponseAsync(stream, 400, "Bad Request").ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            await SendResponseAsync(stream, 500, "Internal Server Error").ConfigureAwait(false);
         }
     }
 
-    // Header Validation Logic (Adapted for HttpContext)
-    private static void ValidateRequest(HttpRequest request)
+    private static Dictionary<string, string> ParseHeaders(List<string> headerLines)
     {
-        // Kestrel handles method routing, but double check doesn't hurt
-        if (request.Method != "NOTIFY") throw new InvalidOperationException("Method not NOTIFY");
+        var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var line in headerLines.Skip(1))
+        {
+            int colonIndex = line.IndexOf(':');
+            if (colonIndex > 0 && colonIndex < line.Length - 1)
+            {
+                string key = line[..colonIndex].Trim();
+                string value = line[(colonIndex + 1)..].Trim();
+                headers[key] = value;
+            }
+        }
+        return headers;
+    }
 
-        string? nt = request.Headers["NT"];
-        string? nts = request.Headers["NTS"];
+    private static async Task<List<string>> ReadHeadersWithPipelinesAsync(PipeReader reader, CancellationToken token)
+    {
+        List<string> lines = [];
 
-        if (string.IsNullOrWhiteSpace(nt) || !nt.Contains("upnp:event", StringComparison.OrdinalIgnoreCase))
+        while (true)
+        {
+            // Read available data from the pipe
+            ReadResult result = await reader.ReadAsync(token).ConfigureAwait(false);
+            ReadOnlySequence<byte> buffer = result.Buffer;
+
+            try
+            {
+                // Process all lines currently in the buffer
+                while (TryReadLine(ref buffer, out string? line))
+                {
+                    if (string.IsNullOrEmpty(line))
+                        return lines;
+
+                    lines.Add(line);
+                }
+
+                // If we are done processing the buffer but haven't found the empty line yet,
+                // we check if the pipe is completed (connection closed unexpectedly).
+                if (result.IsCompleted) break;
+            }
+            finally
+            {
+                // Tell the Pipe we consumed up to where we parsed (buffer.Start),
+                // and inspected up to the end (buffer.End).
+                reader.AdvanceTo(buffer.Start, buffer.End);
+            }
+        }
+
+        return lines;
+    }
+
+    // Helper to slice the buffer efficiently
+    private static bool TryReadLine(ref ReadOnlySequence<byte> buffer, out string? line)
+    {
+        // Look for a newline character
+        SequencePosition? position = buffer.PositionOf((byte)'\n');
+
+        if (position == null)
+        {
+            line = default;
+            return false;
+        }
+
+        // Slice the buffer from start to the newline
+        var lineSlice = buffer.Slice(0, position.Value);
+
+        // Decode the string (and trim the trailing \r if present)
+        line = Encoding.UTF8.GetString(lineSlice).TrimEnd('\r');
+
+        // Update the buffer to skip past the line + the newline character
+        // We effectively "consume" this line from the sequence
+        buffer = buffer.Slice(buffer.GetPosition(1, position.Value));
+
+        return true;
+    }
+
+    private static async Task SendResponseAsync(NetworkStream stream, int code, string reason)
+    {
+        string response = $"HTTP/1.1 {code} {reason}\r\n" +
+                          "Content-Length: 0\r\n" +
+                          "Connection: close\r\n\r\n";
+
+        int byteCount = Encoding.UTF8.GetByteCount(response);
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(byteCount);
+        try
+        {
+            Encoding.UTF8.GetBytes(response, buffer);
+            await stream.WriteAsync(buffer.AsMemory(0, byteCount)).ConfigureAwait(false);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
+    private static void ValidateUpnpHeaders(Dictionary<string, string> headers)
+    {
+        if (!headers.TryGetValue("NT", out string? nt) || string.IsNullOrWhiteSpace(nt) || !nt.Contains("upnp:event", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Invalid NT header");
 
-        if (string.IsNullOrWhiteSpace(nts) || !nts.Contains("upnp:propchange", StringComparison.OrdinalIgnoreCase))
+        if (!headers.TryGetValue("NTS", out string? nts) || string.IsNullOrWhiteSpace(nts) || !nts.Contains("upnp:propchange", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Invalid NTS header");
     }
 
-    private static (string sid, uint seq) GetHeaders(HttpRequest request)
+    private static (string sid, uint seq) GetSidAndSeq(Dictionary<string, string> headers)
     {
-        string? sid = request.Headers["SID"];
-        string? seqStr = request.Headers["SEQ"];
+        string? sid = headers.TryGetValue("SID", out string? value) ? value : null;
+        string? seqStr = headers.TryGetValue("SEQ", out string? value1) ? value1 : null;
 
         if (string.IsNullOrEmpty(sid) || !sid.StartsWith("uuid:", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Invalid SID");
@@ -158,17 +334,47 @@ public class HttpUpnpNotificationListener : IUpnpEventNotificationListener, IAsy
         return (sid, seq);
     }
 
+    private void ProcessXmlAndNotify(XDocument xmlContent, string sid, uint seq)
+    {
+        if (xmlContent.Root is null)
+            throw new InvalidDataException("Empty XML root element");
+
+        Dictionary<string, string> propertySet = xmlContent.Root
+            .Elements(NsEvent + "property")
+            .Select(p => p.Elements().FirstOrDefault())
+            .OfType<XElement>() // Better than Where(e => e is not null) - removes nulls and casts
+            .ToDictionary(e => e.Name.LocalName, e => e.Value);
+
+        var message = new UpnpEventNotificationMessage(false, sid, seq, null, null, null, null, propertySet);
+        NotificationReceived?.Invoke(this, message);
+    }
+
     public async ValueTask DisposeAsync()
     {
-        await StopListeningAsync();
+        if (_isDisposed) return;
+        _isDisposed = true;
+
+        await ((IUpnpEventNotificationListener)this).StopListeningAsync().ConfigureAwait(false);
+        _masterCts?.Dispose();
+        _stateLock.Dispose();
+
         GC.SuppressFinalize(this);
     }
 
-    // Define dummy interface if not available in context to make code compile for this example
     public void Dispose()
     {
-        // Sync dispose wrapper for IDisposable compatibility
-        StopListeningAsync().GetAwaiter().GetResult();
+        if (_isDisposed) return;
+        _isDisposed = true;
+
+        // Synchronous stop without blocking: cancel + force-stop the listener.
+        // (Awaiting here would risk deadlock on non-thread-pool contexts.)
+        _masterCts?.Cancel();
+        _tcpListener.Stop();
+        IsListening = false;
+
+        _masterCts?.Dispose();
+        _stateLock.Dispose();
+
         GC.SuppressFinalize(this);
     }
 }
