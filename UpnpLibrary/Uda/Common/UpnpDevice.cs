@@ -48,7 +48,10 @@ public record UpnpDevice(
         if (parent.DeviceList is not null)
         {
             foreach (UpnpDevice device in parent.DeviceList)
-                return FindDevice(device, udn);
+            {
+                UpnpDevice? found = FindDevice(device, udn);
+                if (found is not null) return found;
+            }
         }
 
         return null;
@@ -68,7 +71,10 @@ public record UpnpDevice(
         if (parent.DeviceList is not null)
         {
             foreach (UpnpDevice device in parent.DeviceList)
-                return FindService(device, target);
+            {
+                UpnpService? found = FindService(device, target);
+                if (found is not null) return found;
+            }
         }
 
         return null;
