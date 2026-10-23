@@ -5,6 +5,6 @@ namespace UpnpLibrary.Uda.Common.Control.Actions;
 
 public record UdaAction(string ServiceType, string ActionName, IReadOnlyDictionary<string, object>? InArguments) : IAction
 {
-    public UdaAction GetAction(UpnpType serviceType)
+    public virtual UdaAction GetAction(UpnpType serviceType)
         => new(serviceType.ToString(), ActionName, InArguments);
 }
