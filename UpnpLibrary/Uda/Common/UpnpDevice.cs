@@ -80,6 +80,21 @@ public record UpnpDevice(
         return null;
     }
 
+    /// <summary>
+    /// All icons in this device's tree (its own icon list first, then child devices' icons).
+    /// </summary>
+    public IEnumerable<UpnpIcon> GetIcons()
+    {
+        foreach (UpnpIcon icon in IconList ?? [])
+            yield return icon;
+        if (DeviceList is not null)
+        {
+            foreach (UpnpDevice child in DeviceList)
+                foreach (UpnpIcon icon in child.GetIcons())
+                    yield return icon;
+        }
+    }
+
     public static UpnpDevice Parse(XElement element, Uri baseUrl, bool isRoot = false)
     {
         string deviceType = element.Element(element.GetDefaultNamespace() + "deviceType")?.Value ?? throw new InvalidDataException();

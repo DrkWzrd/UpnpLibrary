@@ -325,6 +325,146 @@ public class UpnpServerTests
     }
 
     [Fact]
+    public async Task Server_RejectsCallbackNotOnSameNetworkSegment()
+    {
+        int port = GetFreePort();
+        int callbackPort = GetFreePort();
+        // Bind to a literal IP so the server can tell which network segment it lives on.
+        Uri baseUri = new($"http://127.0.0.1:{port}/");
+        UpnpDescription description = BuildDescription(baseUri);
+        UpnpDeviceServer server = new(port, "127.0.0.1", description, ActionHandler);
+        await server.StartAsync(TestContext.Current.CancellationToken);
+
+        try
+        {
+            using HttpClient client = new();
+
+            // A delivery URL on a private segment (192.168/16) while the subscription URL is
+            // on loopback shall not be accepted.
+            HttpRequestMessage foreign = new(new HttpMethod("SUBSCRIBE"), new Uri(baseUri, "eventing/power"));
+            foreign.Headers.Add("NT", "upnp:event");
+            foreign.Headers.Add("CALLBACK", "<http://192.168.1.100:8080/cb>");
+            HttpResponseMessage rejected = await client.SendAsync(foreign, TestContext.Current.CancellationToken);
+            Assert.Equal(HttpStatusCode.PreconditionFailed, rejected.StatusCode);
+            Assert.Equal(0, server.Events.SubscriberCount(PowerUrn));
+
+            // A delivery URL on the same segment is accepted.
+            HttpRequestMessage local = new(new HttpMethod("SUBSCRIBE"), new Uri(baseUri, "eventing/power"));
+            local.Headers.Add("NT", "upnp:event");
+            local.Headers.Add("CALLBACK", $"<http://127.0.0.1:{callbackPort}/cb>");
+            HttpResponseMessage accepted = await client.SendAsync(local, TestContext.Current.CancellationToken);
+            Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+            string sid = accepted.Headers.GetValues("SID").Single();
+            Assert.Equal(1, server.Events.SubscriberCount(PowerUrn));
+
+            HttpRequestMessage unsubscribe = new(new HttpMethod("UNSUBSCRIBE"), new Uri(baseUri, "eventing/power"));
+            unsubscribe.Headers.Add("SID", sid);
+            HttpResponseMessage unResponse = await client.SendAsync(unsubscribe, TestContext.Current.CancellationToken);
+            Assert.Equal(HttpStatusCode.OK, unResponse.StatusCode);
+        }
+        finally
+        {
+            await server.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task Server_Subscribe_ValidatesHeadersPerSpec()
+    {
+        int port = GetFreePort();
+        Uri baseUri = new($"http://localhost:{port}/");
+        UpnpDescription description = BuildDescription(baseUri);
+        UpnpDeviceServer server = new(port, "localhost", description, ActionHandler);
+        await server.StartAsync(TestContext.Current.CancellationToken);
+
+        try
+        {
+            using HttpClient client = new();
+
+            // Table 4-4: missing NT (not upnp:event) -> 412.
+            HttpRequestMessage noNt = new(new HttpMethod("SUBSCRIBE"), new Uri(baseUri, "eventing/power"));
+            noNt.Headers.Add("CALLBACK", "<http://localhost:1883/cb>");
+            Assert.Equal(HttpStatusCode.PreconditionFailed, (await client.SendAsync(noNt, TestContext.Current.CancellationToken)).StatusCode);
+
+            // Table 4-4: missing CALLBACK -> 412.
+            HttpRequestMessage noCallback = new(new HttpMethod("SUBSCRIBE"), new Uri(baseUri, "eventing/power"));
+            noCallback.Headers.Add("NT", "upnp:event");
+            Assert.Equal(HttpStatusCode.PreconditionFailed, (await client.SendAsync(noCallback, TestContext.Current.CancellationToken)).StatusCode);
+
+            // Table 4-4: SID together with CALLBACK is an incompatible-header error -> 400.
+            HttpRequestMessage mixed = new(new HttpMethod("SUBSCRIBE"), new Uri(baseUri, "eventing/power"));
+            mixed.Headers.Add("NT", "upnp:event");
+            mixed.Headers.Add("CALLBACK", "<http://localhost:1883/cb>");
+            mixed.Headers.Add("SID", $"uuid:{Uuid}");
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.SendAsync(mixed, TestContext.Current.CancellationToken)).StatusCode);
+
+            // Table 4-5: renewing with an unknown SID -> 412.
+            HttpRequestMessage unknownRenewal = new(new HttpMethod("SUBSCRIBE"), new Uri(baseUri, "eventing/power"));
+            unknownRenewal.Headers.Add("SID", $"uuid:{Uuid}");
+            Assert.Equal(HttpStatusCode.PreconditionFailed, (await client.SendAsync(unknownRenewal, TestContext.Current.CancellationToken)).StatusCode);
+            Assert.Equal(0, server.Events.SubscriberCount(PowerUrn));
+
+            // A valid subscription and a valid SID-only renewal both succeed.
+            HttpRequestMessage subscribe = new(new HttpMethod("SUBSCRIBE"), new Uri(baseUri, "eventing/power"));
+            subscribe.Headers.Add("NT", "upnp:event");
+            subscribe.Headers.Add("CALLBACK", "<http://localhost:1883/cb>");
+            HttpResponseMessage subResponse = await client.SendAsync(subscribe, TestContext.Current.CancellationToken);
+            Assert.Equal(HttpStatusCode.OK, subResponse.StatusCode);
+            string sid = subResponse.Headers.GetValues("SID").Single();
+
+            HttpRequestMessage renew = new(new HttpMethod("SUBSCRIBE"), new Uri(baseUri, "eventing/power"));
+            renew.Headers.Add("SID", sid);
+            HttpResponseMessage renewResponse = await client.SendAsync(renew, TestContext.Current.CancellationToken);
+            Assert.Equal(HttpStatusCode.OK, renewResponse.StatusCode);
+            Assert.Equal(sid, renewResponse.Headers.GetValues("SID").Single());
+            Assert.Equal(1, server.Events.SubscriberCount(PowerUrn));
+        }
+        finally
+        {
+            await server.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public void Eventing_RenewalRejectsUnknownOrExpiredSid()
+    {
+        using UpnpEventServer events = new($"uuid:{Uuid}");
+        (string sid, _) = events.Subscribe((UpnpType)PowerUrn, new Uri("http://localhost:18080/cb"), TimeSpan.FromHours(1));
+
+        Assert.False(events.TryRenew("uuid:00000000-0000-0000-0000-000000000000", (UpnpType)PowerUrn, TimeSpan.FromHours(1)));
+        Assert.False(events.TryRenew(sid, (UpnpType)"urn:upnp-org:service:rendering:1", TimeSpan.FromHours(1)));
+        Assert.True(events.TryRenew(sid, (UpnpType)PowerUrn, TimeSpan.FromHours(1)));
+    }
+
+    [Theory]
+    [InlineData("http://127.0.0.1:1883/cb", true)]      // same loopback segment
+    [InlineData("http://192.168.1.10:1883/cb", false)]    // private 192.168/16 vs loopback
+    [InlineData("http://10.0.0.9:1883/cb", false)]        // private 10/8 vs loopback
+    [InlineData("http://8.8.8.8:1883/cb", false)]         // public vs loopback
+    [InlineData("http://example.com:1883/cb", true)]      // non-literal host cannot be verified
+    public void IsCallbackOnSameNetworkSegment_LoopbackSubscription(string callback, bool expected)
+    {
+        bool result = UpnpEventServer.IsCallbackOnSameNetworkSegment(new Uri("http://127.0.0.1:18080/event"), new Uri(callback));
+        Assert.Equal(expected, result);
+    }
+
+    [Theory]
+    [InlineData("http://192.168.1.5:1883/cb", "http://192.168.20.9:1883/cb", true)]   // same 192.168/16
+    [InlineData("http://192.168.1.5:1883/cb", "http://10.1.2.3:1883/cb", false)]      // 192.168/16 vs 10/8
+    [InlineData("http://172.16.0.1:1883/cb", "http://172.31.255.254:1883/cb", true)]  // same 172.16/12
+    [InlineData("http://172.32.0.1:1883/cb", "http://172.16.0.1:1883/cb", false)]     // 172.32/12 is not private
+    [InlineData("http://10.0.0.1:1883/cb", "http://10.255.255.254:1883/cb", true)]    // same 10/8
+    [InlineData("http://8.8.8.8:1883/cb", "http://1.1.1.1:1883/cb", true)]           // both public: no defined segment
+    [InlineData("http://[::1]:1883/cb", "http://[::1]:1884/cb", true)]               // IPv6 loopback
+    [InlineData("http://[fd12::1]:1883/cb", "http://[fd34::5]:1884/cb", true)]       // same ULA fc00::/7
+    [InlineData("http://[fd12::1]:1883/cb", "http://[2001:db8::1]:1884/cb", false)]  // ULA vs global
+    public void IsCallbackOnSameNetworkSegment_Networks(string subscription, string callback, bool expected)
+    {
+        bool result = UpnpEventServer.IsCallbackOnSameNetworkSegment(new Uri(subscription), new Uri(callback));
+        Assert.Equal(expected, result);
+    }
+
+    [Fact]
     public void Ssdp_BuildNotify_Ipv6Host()
     {
         string notify = SsdpServer.BuildNotify($"uuid:{Uuid}::upnp:rootdevice", "upnp:rootdevice", $"uuid:{Uuid}:notify",
@@ -419,6 +559,53 @@ public class UpnpServerTests
         // A renewal against a different service is rejected and creates a new SID.
         (string otherSid, _) = events.Subscribe((UpnpType)"urn:upnp-org:service:rendering:1", new Uri("http://localhost:18080/cb"), TimeSpan.FromHours(1), sid);
         Assert.NotEqual(sid, otherSid);
+    }
+
+    [Fact]
+    public async Task Server_ServesIcon()
+    {
+        int port = GetFreePort();
+        Uri baseUri = new($"http://localhost:{port}/");
+        byte[] iconBytes = [1, 2, 3, 4];
+        UpnpIcon icon = new(new Uri(baseUri, "icon.jpg"), "image/jpeg", 32, 32, 8);
+        UpnpDevice device = new(
+            "urn:upnp-org:device:root:1", "Test Device", "DrkWzrd", null, null, "TestModel", null, null, null,
+            $"uuid:{Uuid}", null,
+            [icon],
+            [new UpnpService(PowerUrn, "urn:upnp-org:serviceId:power",
+                new Uri(baseUri, "scpd/PowerSCPD.xml"),
+                new Uri(baseUri, "control/power"),
+                new Uri(baseUri, "eventing/power"))],
+            null, null)
+        {
+            IsRootDevice = true
+        };
+        UpnpDescription description = new(new SpecVersion(1, 0), baseUri, device);
+        UpnpDeviceServer server = new(port, "localhost", description, ActionHandler);
+        server.SetIcon(icon, iconBytes);
+        await server.StartAsync(TestContext.Current.CancellationToken);
+        try
+        {
+            using HttpClient client = new();
+
+            // Client flow: fetch the description, discover the icon from it, then download it.
+            string descXml = await client.GetStringAsync(baseUri.ToString(), TestContext.Current.CancellationToken);
+            UpnpDescription parsed = UpnpDescription.Parse(XDocument.Parse(descXml).Root!, baseUri.ToString());
+            UpnpIcon clientIcon = Assert.Single(parsed.RootDevice.GetIcons());
+
+            HttpResponseMessage response = await client.GetAsync(clientIcon.Url, TestContext.Current.CancellationToken);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal(clientIcon.MimeType, response.Content.Headers.ContentType!.MediaType);
+            Assert.Equal(iconBytes, await response.Content.ReadAsByteArrayAsync(TestContext.Current.CancellationToken));
+
+            HttpResponseMessage head = await client.SendAsync(new HttpRequestMessage(HttpMethod.Head, clientIcon.Url), TestContext.Current.CancellationToken);
+            Assert.Equal(HttpStatusCode.OK, head.StatusCode);
+            Assert.Empty(await head.Content.ReadAsByteArrayAsync(TestContext.Current.CancellationToken));
+        }
+        finally
+        {
+            await server.DisposeAsync();
+        }
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Net;
@@ -24,9 +25,18 @@ public sealed class UpnpDeviceServer : IAsyncDisposable
     private readonly ActionHandler _actionHandler;
     private readonly SsdpServer _ssdp;
     private readonly UpnpEventServer _events;
+    private readonly ConcurrentDictionary<string, (byte[] Data, string MimeType)> _icons = new(StringComparer.OrdinalIgnoreCase);
     private Task? _requestLoop;
 
     public UpnpEventServer Events => _events;
+
+    /// <summary>
+    /// Registers the bytes for an icon declared in the description document; it is served at the icon's URL.
+    /// </summary>
+    public void SetIcon(UpnpIcon icon, byte[] data)
+    {
+        _icons[icon.Url.AbsolutePath] = (data, icon.MimeType);
+    }
 
     public UpnpDescription Description => _description;
 
@@ -100,6 +110,11 @@ public sealed class UpnpDeviceServer : IAsyncDisposable
                 if (path == "/" || path == "/description.xml")
                 {
                     WriteXml(response, UpnpDescriptionXmlWriter.WriteDescription(_description), headOnly);
+                    return;
+                }
+                if (_icons.TryGetValue(path, out (byte[] Data, string MimeType) iconContent))
+                {
+                    WriteBytes(response, iconContent.Data, iconContent.MimeType, headOnly);
                     return;
                 }
                 foreach (UpnpService service in Services)
@@ -176,16 +191,49 @@ public sealed class UpnpDeviceServer : IAsyncDisposable
         HttpListenerResponse response = context.Response;
         if (request.HttpMethod == "SUBSCRIBE")
         {
-            Uri? callbackUrl = ParseCallback(request.Headers["CALLBACK"]);
-            if (callbackUrl is null)
+            string? sidHeader = request.Headers["SID"];
+            bool isRenewal = sidHeader is not null && sidHeader.Length > 0;
+            TimeSpan timeout = ParseTimeout(request.Headers["TIMEOUT"]) ?? TimeSpan.FromHours(1);
+            string? sid;
+            if (isRenewal)
             {
-                response.StatusCode = 400;
+                // Tables 4-4/4-5: a SID together with NT or CALLBACK is an incompatible-header error.
+                if (request.Headers["NT"] is not null || request.Headers["CALLBACK"] is not null)
+                {
+                    response.StatusCode = 400;
+                    response.Close();
+                    return;
+                }
+                // Table 4-5: 412 when the SID does not correspond to a known, un-expired subscription.
+                sid = _events.TryRenew(sidHeader, service.ServiceType, timeout) ? sidHeader : null;
+            }
+            else
+            {
+                // Table 4-4: 412 when CALLBACK is missing or not a valid HTTP URL,
+                // or when NT does not equal upnp:event.
+                Uri? callbackUrl = ParseCallback(request.Headers["CALLBACK"]);
+                if (callbackUrl is null || request.Headers["NT"] != "upnp:event")
+                {
+                    response.StatusCode = 412;
+                    response.Close();
+                    return;
+                }
+                // UPnP 2.0 (2020), 4.1.1: a delivery URL not on the same network segment as the
+                // fully qualified event subscription URL shall not be accepted.
+                if (!UpnpEventServer.IsCallbackOnSameNetworkSegment(request.Url!, callbackUrl))
+                {
+                    response.StatusCode = 412;
+                    response.Close();
+                    return;
+                }
+                (sid, _) = _events.Subscribe(service.ServiceType, callbackUrl, timeout);
+            }
+            if (sid is null)
+            {
+                response.StatusCode = 412;
                 response.Close();
                 return;
             }
-            TimeSpan timeout = ParseTimeout(request.Headers["TIMEOUT"]) ?? TimeSpan.FromHours(1);
-            // A SUBSCRIBE carrying an SID is a renewal: it extends the existing subscription.
-            (string sid, _) = _events.Subscribe(service.ServiceType, callbackUrl, timeout, request.Headers["SID"]);
             response.StatusCode = 200;
             response.Headers.Add("SID", sid);
             response.Headers.Add("TIMEOUT", $"second-{(int)timeout.TotalSeconds}");
@@ -207,9 +255,13 @@ public sealed class UpnpDeviceServer : IAsyncDisposable
 
     private static void WriteXml(HttpListenerResponse response, string xml, bool headOnly = false)
     {
-        byte[] buffer = Encoding.UTF8.GetBytes(xml);
+        WriteBytes(response, Encoding.UTF8.GetBytes(xml), "text/xml", headOnly);
+    }
+
+    private static void WriteBytes(HttpListenerResponse response, byte[] buffer, string contentType, bool headOnly = false)
+    {
         response.StatusCode = 200;
-        response.ContentType = "text/xml";
+        response.ContentType = contentType;
         response.ContentLength64 = buffer.Length;
         response.KeepAlive = true;
         if (!headOnly)

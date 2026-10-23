@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
+using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using UpnpLibrary.Uda.Common;
 
@@ -57,18 +59,33 @@ public sealed class UpnpEventServer : IDisposable
         MaxConsecutiveFailures = maxConsecutiveFailures;
     }
 
-    /// <summary>Creates a new subscription, or renews an existing one when its SID is supplied.</summary>
-    public (string sid, TimeSpan timeout) Subscribe(UpnpType service, Uri callbackUrl, TimeSpan timeout, string? sid = null)
+    /// <summary>Creates a new subscription, or renews an existing one when its SID is supplied.
+    /// Returns a null SID when a supplied SID does not correspond to a known, un-expired
+    /// subscription of the same service.</summary>
+    public (string? sid, TimeSpan timeout) Subscribe(UpnpType service, Uri callbackUrl, TimeSpan timeout, string? sid = null)
     {
-        if (sid is not null && _subscribers.TryGetValue(sid, out Subscription? existing) && existing.Service == service)
+        if (sid is not null)
         {
-            existing.Expires = DateTimeOffset.UtcNow + timeout;
-            existing.ConsecutiveFailures = 0;
-            return (sid, timeout);
+            if (TryRenew(sid, service, timeout))
+                return (sid, timeout);
+            return (null, timeout);
         }
         string newSid = $"uuid:{Guid.NewGuid():N}";
         _subscribers[newSid] = new Subscription(newSid, callbackUrl, service, DateTimeOffset.UtcNow + timeout);
         return (newSid, timeout);
+    }
+
+    /// <summary>Renews an existing subscription. Returns false when the SID is unknown, expired,
+    /// or belongs to a different service.</summary>
+    public bool TryRenew(string sid, UpnpType service, TimeSpan timeout)
+    {
+        if (_subscribers.TryGetValue(sid, out Subscription? existing) && existing.Service == service && !existing.IsExpired)
+        {
+            existing.Expires = DateTimeOffset.UtcNow + timeout;
+            existing.ConsecutiveFailures = 0;
+            return true;
+        }
+        return false;
     }
 
     public bool Unsubscribe(string sid)
@@ -145,6 +162,72 @@ public sealed class UpnpEventServer : IDisposable
             _subscribers.TryRemove(sub.Sid, out _);
         return sent;
     }
+
+    /// <summary>
+    /// UPnP 2.0 (2020 revision), section 4.1.1: a subscription request containing a delivery
+    /// (CALLBACK) URL not on the same network segment as the fully qualified event
+    /// subscription URL shall not be accepted. For private networks the segments are
+    /// 10.0.0.0/8, 172.16.0.0/12 and 192.168.0.0/16; loopback and AutoIP (169.254/16)
+    /// are treated as segments of their own. Hosts that are not IP literals (e.g. DNS
+    /// names) cannot be verified and are accepted.
+    /// </summary>
+    internal static bool IsCallbackOnSameNetworkSegment(Uri subscriptionUrl, Uri callbackUrl)
+    {
+        if (!TryGetAddress(subscriptionUrl, out IPAddress? subscription))
+            return true;
+        if (!TryGetAddress(callbackUrl, out IPAddress? callback))
+            return true;
+        IPAddress sub = subscription.IsIPv4MappedToIPv6 ? subscription.MapToIPv4() : subscription;
+        IPAddress cb = callback.IsIPv4MappedToIPv6 ? callback.MapToIPv4() : callback;
+        if (sub.AddressFamily != cb.AddressFamily)
+            return false;
+        return sub.AddressFamily == AddressFamily.InterNetwork
+            ? SameIpv4Segment(sub.GetAddressBytes(), cb.GetAddressBytes())
+            : SameIpv6Segment(sub, cb);
+    }
+
+    private static bool TryGetAddress(Uri uri, [NotNullWhen(true)] out IPAddress? address)
+        => IPAddress.TryParse(uri.IdnHost, out address);
+
+    private static bool SameIpv4Segment(byte[] x, byte[] y)
+    {
+        if (x[0] == 127 && y[0] == 127)
+            return true; // loopback
+        if (x[0] == 169 && x[1] == 254 && y[0] == 169 && y[1] == 254)
+            return true; // AutoIP
+        if (x[0] == 10 && y[0] == 10)
+            return true; // 10/8
+        if (InRange172(x) && InRange172(y))
+            return true; // 172.16/12
+        if (x[0] == 192 && x[1] == 168 && y[0] == 192 && y[1] == 168)
+            return true; // 192.168/16
+        // Both public: the spec defines no public segments, so the check cannot reject.
+        return IsPublic(x) && IsPublic(y);
+    }
+
+    private static bool SameIpv6Segment(IPAddress x, IPAddress y)
+    {
+        if (IPAddress.IsLoopback(x) && IPAddress.IsLoopback(y))
+            return true;
+        byte[] a = x.GetAddressBytes();
+        byte[] b = y.GetAddressBytes();
+        if (IsLinkLocal(a) && IsLinkLocal(b))
+            return true; // fe80::/10
+        if (IsUla(a) && IsUla(b))
+            return true; // fc00::/7
+        // Both global unicast: the spec defines no public segments, so the check cannot reject.
+        return !IsUla(a) && !IsUla(b) && !IsLinkLocal(a) && !IsLinkLocal(b);
+    }
+
+    private static bool InRange172(byte[] x) => x[0] == 172 && (x[1] & 0xf0) == 0x10;
+
+    private static bool IsPrivate(byte[] x) => x[0] == 10 || InRange172(x) || (x[0] == 192 && x[1] == 168);
+
+    private static bool IsPublic(byte[] x) => x[0] != 127 && (x[0] != 169 || x[1] != 254) && !IsPrivate(x);
+
+    private static bool IsLinkLocal(byte[] x) => x[0] == 0xfe && (x[1] & 0xc0) == 0x80;
+
+    private static bool IsUla(byte[] x) => x[0] == 0xfc || x[0] == 0xfd;
 
     internal static string BuildEventBody(IReadOnlyDictionary<string, string> values)
     {

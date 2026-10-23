@@ -165,8 +165,7 @@ public static class UpnpDescriptionXmlWriter
 
     private static void WriteIcon(XmlWriter w, UpnpIcon icon)
     {
-        // IconList is parsed without a namespace by UpnpDevice.Parse; opt out of the document default.
-        w.WriteStartElement("icon", "");
+        w.WriteStartElement("icon");
         w.WriteElementString("url", ToRelativeUrl(icon.Url));
         w.WriteElementString("mimetype", icon.MimeType);
         w.WriteElementString("width", icon.Width.ToString());
