@@ -26,12 +26,15 @@ public static class Utils
 
     public static bool IsValidServiceUrn(string urn)
     {
-        return urn.StartsWith("urn:schemas-upnp-org:service", StringComparison.OrdinalIgnoreCase);
+        // 1.0 devices use urn:schemas-upnp-org, 1.1+ use urn:upnp-org.
+        return urn.StartsWith("urn:schemas-upnp-org:service", StringComparison.OrdinalIgnoreCase)
+            || urn.StartsWith("urn:upnp-org:service", StringComparison.OrdinalIgnoreCase);
     }
 
     public static bool IsValidDeviceUrn(string urn)
     {
-        return urn.StartsWith("urn:schemas-upnp-org:device", StringComparison.OrdinalIgnoreCase);
+        return urn.StartsWith("urn:schemas-upnp-org:device", StringComparison.OrdinalIgnoreCase)
+            || urn.StartsWith("urn:upnp-org:device", StringComparison.OrdinalIgnoreCase);
     }
 
     internal static async Task<UpnpDescription> GetUpnpDescription(UpnpDiscoveryMessage message, CancellationToken token = default)
