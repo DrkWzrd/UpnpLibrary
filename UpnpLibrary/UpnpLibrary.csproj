@@ -1,37 +1,18 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
     <Import Project="../PushToGitHub.targets" />
+
     <PropertyGroup>
-        <TargetFramework>net10.0</TargetFramework>
+        <TargetFramework>net11.0</TargetFramework>
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
-        <AssemblyVersion>1.0.29.1</AssemblyVersion>
-        <FileVersion>1.0.29.1</FileVersion>
-        <Version>1.0.8</Version>
         <GeneratePackageOnBuild>True</GeneratePackageOnBuild>
-    </PropertyGroup>
-
-    <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|AnyCPU'">
-        <ShouldCreateLogs>False</ShouldCreateLogs>
-        <AdvancedSettingsExpanded>True</AdvancedSettingsExpanded>
-        <UpdateAssemblyVersion>False</UpdateAssemblyVersion>
-        <UpdateAssemblyFileVersion>False</UpdateAssemblyFileVersion>
-        <UpdateAssemblyInfoVersion>False</UpdateAssemblyInfoVersion>
-        <UpdatePackageVersion>True</UpdatePackageVersion>
-        <PackageVersionSettings>AssemblyVersion.IncrementWithAutoReset.None</PackageVersionSettings>
-        <AssemblyInfoVersionType>SettingsVersion</AssemblyInfoVersionType>
-        <InheritWinAppVersionFrom>None</InheritWinAppVersionFrom>
-        <PrimaryVersionType>AssemblyVersionAttribute</PrimaryVersionType>
+        <AssemblyVersion>1.1</AssemblyVersion>
+        <FileVersion>1.1.29</FileVersion>
     </PropertyGroup>
 
     <ItemGroup>
-      <Compile Remove="publish\**" />
-      <EmbeddedResource Remove="publish\**" />
-      <None Remove="publish\**" />
-    </ItemGroup>
-
-    <ItemGroup>
-        <PackageReference Include="Microsoft.Extensions.Caching.Memory" Version="10.0.13" />
+        <PackageReference Include="Microsoft.Extensions.Caching.Memory" Version="11.0.0" />
     </ItemGroup>
 
     <ItemGroup>
