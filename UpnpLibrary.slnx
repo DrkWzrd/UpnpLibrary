@@ -3,5 +3,7 @@
     <File Path="PushToGitHub.targets" />
   </Folder>
   <Project Path="UpnpLibrary/UpnpLibrary.csproj" />
-  <Project Path="tests/UpnpLibrary.Tests/UpnpLibrary.Tests.csproj" />
+  <Folder Name="/Tests/">
+    <Project Path="tests/UpnpLibrary.Tests/UpnpLibrary.Tests.csproj" />
+  </Folder>
 </Solution>
