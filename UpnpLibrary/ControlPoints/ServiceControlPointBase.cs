@@ -59,7 +59,7 @@ internal abstract partial class ServiceControlPointBase : IServiceControlPoint
         ValidateActionArguments(act);
 
         HttpRequestMessage request = BuildActionRequest(act);
-        HttpResponseMessage response = await Client.SendAsync(request, token);
+        using HttpResponseMessage response = await Client.SendAsync(request, token);
 
         string? queryName = act is QueryAction qa ? qa.VariableName : null;
         return await ParseActionResponse(response, queryName, token);
@@ -83,7 +83,7 @@ internal abstract partial class ServiceControlPointBase : IServiceControlPoint
         AddCustomHeaders(request);
         ConfigureSubscriptionHeaders(request, requestedVariables);
 
-        HttpResponseMessage response = await Client.SendAsync(request, token);
+        using HttpResponseMessage response = await Client.SendAsync(request, token);
         UpnpEventSuscriptionResponse subResponse = ParseSubscriptionResponse(response, requestedVariables is not null);
 
         if (response.IsSuccessStatusCode && subResponse.SuscriptionIdentifier is not null && subResponse.TimeOut is not null)
@@ -108,7 +108,7 @@ internal abstract partial class ServiceControlPointBase : IServiceControlPoint
 
         AddCustomHeaders(request);
 
-        HttpResponseMessage response = await Client.SendAsync(request, token);
+        using HttpResponseMessage response = await Client.SendAsync(request, token);
         UpnpEventSuscriptionResponse subResponse = ParseSubscriptionResponse(response, false);
 
         if (response.IsSuccessStatusCode && subResponse.TimeOut is not null)
@@ -131,7 +131,7 @@ internal abstract partial class ServiceControlPointBase : IServiceControlPoint
 
         AddCustomHeaders(request);
 
-        HttpResponseMessage response = await Client.SendAsync(request, token);
+        using HttpResponseMessage response = await Client.SendAsync(request, token);
         if (response.IsSuccessStatusCode)
             await listener.StopListeningAsync();
 
@@ -207,8 +207,6 @@ internal abstract partial class ServiceControlPointBase : IServiceControlPoint
         DateTimeOffset date = response.Headers.Date ?? DateTimeOffset.Now;
         string server = response.Headers.Server?.ToString() ?? "Unknown";
 
-        // Many real-world devices omit Content-Type or its charset; only
-        // reject when a non-XML media type is explicitly declared.
         // Many real-world devices omit Content-Type or its charset; only
         // reject when a non-XML media type is explicitly declared.
         if (response.Content.Headers.ContentType?.MediaType is string mediaType
