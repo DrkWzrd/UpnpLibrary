@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Net;
+using System.Net.Mime;
 using System.Net.Sockets;
 using System.Text;
 using System.Xml.Linq;
@@ -244,7 +245,7 @@ public class UpnpServerTests
                 <u:SetTargetRequest xmlns:u="urn:upnp-org:service:power:1"><u:NewTargetValue>1</u:NewTargetValue></u:SetTargetRequest>
                 </s:Body></s:Envelope>
                 """;
-            HttpResponseMessage response = await client.PostAsync(new Uri(baseUri, "control/power"), new StringContent(request, Encoding.UTF8, "text/xml"), TestContext.Current.CancellationToken);
+            HttpResponseMessage response = await client.PostAsync(new Uri(baseUri, "control/power"), new StringContent(request, Encoding.UTF8, MediaTypeNames.Text.Xml), TestContext.Current.CancellationToken);
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             string body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
             Assert.Contains("SetTargetResponse", body);
@@ -256,7 +257,7 @@ public class UpnpServerTests
                 <u:FailRequest xmlns:u="urn:upnp-org:service:power:1"/>
                 </s:Body></s:Envelope>
                 """;
-            HttpResponseMessage faultResponse = await client.PostAsync(new Uri(baseUri, "control/power"), new StringContent(faultRequest, Encoding.UTF8, "text/xml"), TestContext.Current.CancellationToken);
+            HttpResponseMessage faultResponse = await client.PostAsync(new Uri(baseUri, "control/power"), new StringContent(faultRequest, Encoding.UTF8, MediaTypeNames.Text.Xml), TestContext.Current.CancellationToken);
             string faultBody = await faultResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
             Assert.Contains("<s:Fault>", faultBody);
             Assert.Contains("<errorCode>402</errorCode>", faultBody);
@@ -572,7 +573,7 @@ public class UpnpServerTests
         int port = GetFreePort();
         Uri baseUri = new($"http://localhost:{port}/");
         byte[] iconBytes = [1, 2, 3, 4];
-        UpnpIcon icon = new(new Uri(baseUri, "icon.jpg"), "image/jpeg", 32, 32, 8);
+        UpnpIcon icon = new(new Uri(baseUri, "icon.jpg"), MediaTypeNames.Image.Jpeg, 32, 32, 8);
         UpnpDevice device = new(
             "urn:upnp-org:device:root:1", "Test Device", "DrkWzrd", null, null, "TestModel", null, null, null,
             $"uuid:{Uuid}", null,

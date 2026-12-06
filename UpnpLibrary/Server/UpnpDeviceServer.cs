@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Net;
+using System.Net.Mime;
 using System.Text;
 using UpnpLibrary.Uda.Common;
 using UpnpLibrary.Uda.Common.Control.Actions;
@@ -60,7 +61,7 @@ public sealed class UpnpDeviceServer : IAsyncDisposable
         _ssdp = new SsdpServer(description.UrlBase, description.RootDevice.UniqueDeviceName,
             Services.Select(s => s.ServiceType), serverHeader: serverHeader);
         _listener = new HttpListener();
-        _listener.Prefixes.Add($"http://{host}:{port}/");
+        _listener.Prefixes.Add($"{Uri.UriSchemeHttp}://{host}:{port}/");
     }
 
     public Task StartAsync(CancellationToken token = default)
@@ -104,8 +105,8 @@ public sealed class UpnpDeviceServer : IAsyncDisposable
         try
         {
             string path = request.Url?.AbsolutePath ?? "/";
-            bool headOnly = request.HttpMethod == "HEAD";
-            if (request.HttpMethod == "GET" || headOnly)
+            bool headOnly = request.HttpMethod == HttpMethod.Head.Method;
+            if (request.HttpMethod == HttpMethod.Get.Method || headOnly)
             {
                 if (path == "/" || path == "/description.xml")
                 {
@@ -130,7 +131,7 @@ public sealed class UpnpDeviceServer : IAsyncDisposable
             {
                 foreach (UpnpService service in Services)
                 {
-                    if (path == service.ControlUrl.AbsolutePath && request.HttpMethod == "POST")
+                    if (path == service.ControlUrl.AbsolutePath && request.HttpMethod == HttpMethod.Post.Method)
                     {
                         await HandleControlAsync(service, context);
                         return;
@@ -255,7 +256,7 @@ public sealed class UpnpDeviceServer : IAsyncDisposable
 
     private static void WriteXml(HttpListenerResponse response, string xml, bool headOnly = false)
     {
-        WriteBytes(response, Encoding.UTF8.GetBytes(xml), "text/xml", headOnly);
+        WriteBytes(response, Encoding.UTF8.GetBytes(xml), MediaTypeNames.Text.Xml, headOnly);
     }
 
     private static void WriteBytes(HttpListenerResponse response, byte[] buffer, string contentType, bool headOnly = false)

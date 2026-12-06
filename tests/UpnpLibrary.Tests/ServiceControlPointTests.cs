@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Mime;
 using System.Xml.Linq;
 using UpnpLibrary.ControlPoints;
 using UpnpLibrary.Uda.Common;
@@ -34,7 +35,7 @@ public class ServiceControlPointTests
     {
         var response = new HttpResponseMessage(status)
         {
-            Content = new StringContent(body, System.Text.Encoding.UTF8, "text/xml"),
+            Content = new StringContent(body, System.Text.Encoding.UTF8, MediaTypeNames.Text.Xml),
             Version = new Version(1, 1),
             RequestMessage = new HttpRequestMessage()
         };

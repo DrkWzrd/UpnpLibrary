@@ -1,3 +1,4 @@
+using System.Net.Mime;
 using System.Xml;
 using System.Xml.Linq;
 using UpnpLibrary.Uda.Common;
@@ -31,7 +32,7 @@ public class UpnpDescriptionFixtureTests
 
         UpnpIcon[] icons = Assert.NotNull(description.RootDevice.IconList).ToArray();
         UpnpIcon icon = icons[0];
-        Assert.Equal("image/jpeg", icon.MimeType);
+        Assert.Equal(MediaTypeNames.Image.Jpeg, icon.MimeType);
         Assert.Equal(48, icon.Width);
         Assert.Equal(48, icon.Height);
         Assert.Equal(24, icon.ColorDepth);

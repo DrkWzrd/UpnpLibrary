@@ -162,7 +162,7 @@ public static class Utils
         Uri? sLocation = null;
         if (headers.TryGetValue("SECURELOCATION.UPNP.ORG", out string? sLocStr))
         {
-            sLocation = Uri.TryCreate(sLocStr, UriKind.Absolute, out Uri? tempUri) && tempUri.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase)
+            sLocation = Uri.TryCreate(sLocStr, UriKind.Absolute, out Uri? tempUri) && tempUri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
                 ? tempUri
                 : throw new InvalidDataException("Invalid SecureLocation");
         }
@@ -211,7 +211,7 @@ public static class Utils
         Uri? sLocation = null;
         if (headers.TryGetValue("SECURELOCATION.UPNP.ORG", out string? sLocStr))
         {
-            sLocation = Uri.TryCreate(sLocStr, UriKind.Absolute, out Uri? tempUri) && tempUri.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase)
+            sLocation = Uri.TryCreate(sLocStr, UriKind.Absolute, out Uri? tempUri) && tempUri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
                 ? tempUri
                 : throw new InvalidDataException();
         }

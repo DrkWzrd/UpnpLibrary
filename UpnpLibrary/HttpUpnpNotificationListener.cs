@@ -47,7 +47,7 @@ public sealed class HttpUpnpNotificationListener : IUpnpEventNotificationListene
         _tcpListener = new TcpListener(localAddress, 0);
 
         // Store the address - port will be assigned when listener starts
-        CallbackUrl = new Uri($"http://{localAddress}:0/"); // Temporary, updated on Start
+        CallbackUrl = new Uri($"{Uri.UriSchemeHttp}://{localAddress}:0/"); // Temporary, updated on Start
     }
 
     async Task IUpnpEventNotificationListener.StartListeningAsync(string subscriptionIdentifier, TimeSpan duration, CancellationToken token)
@@ -68,7 +68,7 @@ public sealed class HttpUpnpNotificationListener : IUpnpEventNotificationListene
             // Capture the actual assigned port and update CallbackUrl
             int assignedPort = ((IPEndPoint)_tcpListener.LocalEndpoint).Port;
             IPAddress localAddress = ((IPEndPoint)_tcpListener.LocalEndpoint).Address;
-            CallbackUrl = new Uri($"http://{localAddress}:{assignedPort}/");
+            CallbackUrl = new Uri($"{Uri.UriSchemeHttp}://{localAddress}:{assignedPort}/");
 
             _masterCts = new CancellationTokenSource();
 

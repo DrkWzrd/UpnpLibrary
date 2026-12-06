@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Net;
+using System.Net.Mime;
 using System.Net.Sockets;
 using System.Text;
 using UpnpLibrary.Uda.Common;
@@ -139,7 +140,7 @@ public sealed class UpnpEventServer : IDisposable
                 request.Headers.Add("SEQ", seq.ToString());
                 request.Headers.Add("SID", sub.Sid);
                 request.Headers.Add("TIMEOUT", $"second-{Math.Max(1, (int)Math.Round((sub.Expires - DateTimeOffset.UtcNow).TotalSeconds, MidpointRounding.AwayFromZero))}");
-                request.Content = new StringContent(BuildEventBody(values), Encoding.UTF8, "text/xml");
+                request.Content = new StringContent(BuildEventBody(values), Encoding.UTF8, MediaTypeNames.Text.Xml);
                 using HttpResponseMessage response = await _client.SendAsync(request, token);
                 if (response.IsSuccessStatusCode)
                 {
