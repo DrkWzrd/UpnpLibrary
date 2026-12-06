@@ -106,7 +106,9 @@ public class ServiceControlPointTests
         HttpRequestMessage request = handler.Requests.Single();
         Assert.Equal(HttpMethod.Post, request.Method);
         Assert.Equal(new Uri("http://192.168.0.10:80/power"), request.RequestUri);
-        string body = await request.Content!.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        HttpContent? requestContent = request.Content;
+        Assert.NotNull(requestContent);
+        string body = await requestContent.ReadAsStringAsync(TestContext.Current.CancellationToken);
         Assert.Contains("SetTarget", body);
         Assert.Contains("newTargetValue", body);
         Assert.Contains("1", body);
@@ -130,7 +132,8 @@ public class ServiceControlPointTests
         ActionResponse response = await point.SendActionRequestAsync(new QueryAction(ServiceType, "Target"), TestContext.Current.CancellationToken);
 
         var content = Assert.IsType<QueryActionResponseContent>(response.Content);
-        Assert.Equal("1", content.OutArguments!["Target"]);
+        Assert.NotNull(content.OutArguments);
+        Assert.Equal("1", content.OutArguments["Target"]);
     }
 
     [Fact]
@@ -159,7 +162,7 @@ public class ServiceControlPointTests
         Assert.False(response.Content.IsSuccess);
         UpnpError? error = response.Content.Error;
         Assert.NotNull(error);
-        Assert.Equal(402, error!.ErrorCode);
+        Assert.Equal(402, error.ErrorCode);
         Assert.Equal("Invalid Args", error.ErrorDescription);
     }
 

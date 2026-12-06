@@ -71,7 +71,8 @@ public class UniqueNameTests
     public void UniqueDeviceName_ParsesUuid()
     {
         Assert.True(UniqueDeviceName.TryParse("uuid:1234-5678", out UniqueDeviceName? udn));
-        Assert.Equal("1234-5678", udn!.Uuid);
+        Assert.NotNull(udn);
+        Assert.Equal("1234-5678", udn.Uuid);
     }
 
     [Fact]

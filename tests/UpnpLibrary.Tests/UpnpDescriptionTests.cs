@@ -83,7 +83,7 @@ public class UpnpDescriptionTests
         UpnpDescription desc = Parse();
         UpnpDevice? found = desc.RootDevice.FindDevice(new UniqueDeviceName("uuid:zone-b"));
         Assert.NotNull(found);
-        Assert.Equal("Zone B", found!.FriendlyName);
+        Assert.Equal("Zone B", found.FriendlyName);
     }
 
     [Fact]
@@ -99,7 +99,7 @@ public class UpnpDescriptionTests
         UpnpDescription desc = Parse();
         UpnpService? found = desc.RootDevice.FindService(new Target("urn:upnp-org:service:Zone:1"));
         Assert.NotNull(found);
-        Assert.Equal("uuid:zone-b::urn:upnp-org:serviceId:Zone", found!.ServiceId);
+        Assert.Equal("uuid:zone-b::urn:upnp-org:serviceId:Zone", found.ServiceId);
     }
 
     [Fact]

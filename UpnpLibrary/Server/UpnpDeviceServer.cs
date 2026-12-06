@@ -211,7 +211,8 @@ public sealed class UpnpDeviceServer : IAsyncDisposable
                 // Table 4-4: 412 when CALLBACK is missing or not a valid HTTP URL,
                 // or when NT does not equal upnp:event.
                 Uri? callbackUrl = ParseCallback(request.Headers["CALLBACK"]);
-                if (callbackUrl is null || request.Headers["NT"] != "upnp:event")
+                Uri? requestUrl = request.Url;
+                if (callbackUrl is null || requestUrl is null || request.Headers["NT"] != "upnp:event")
                 {
                     response.StatusCode = 412;
                     response.Close();
@@ -219,7 +220,7 @@ public sealed class UpnpDeviceServer : IAsyncDisposable
                 }
                 // UPnP 2.0 (2020), 4.1.1: a delivery URL not on the same network segment as the
                 // fully qualified event subscription URL shall not be accepted.
-                if (!UpnpEventServer.IsCallbackOnSameNetworkSegment(request.Url!, callbackUrl))
+                if (!UpnpEventServer.IsCallbackOnSameNetworkSegment(requestUrl, callbackUrl))
                 {
                     response.StatusCode = 412;
                     response.Close();

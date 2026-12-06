@@ -69,7 +69,7 @@ public class UpnpServerTests
         Assert.Equal($"uuid:{Uuid}", parsed.RootDevice.UniqueDeviceName.ToString());
         UpnpService? service = parsed.FindService((Target)PowerUrn);
         Assert.NotNull(service);
-        Assert.Equal("urn:upnp-org:serviceId:power", service!.ServiceId);
+        Assert.Equal("urn:upnp-org:serviceId:power", service.ServiceId);
         Assert.Equal("/control/power", service.ControlUrl.AbsolutePath);
     }
 
@@ -128,7 +128,7 @@ public class UpnpServerTests
         XDocument doc = XDocument.Parse(fault);
         XElement? upnpError = doc.Descendants().FirstOrDefault(e => e.Name.LocalName == "UPnPError");
         Assert.NotNull(upnpError);
-        Assert.Equal("402", upnpError!.Elements().First(e => e.Name.LocalName == "errorCode").Value);
+        Assert.Equal("402", upnpError.Elements().First(e => e.Name.LocalName == "errorCode").Value);
         Assert.Equal("Forbidden", upnpError.Elements().First(e => e.Name.LocalName == "errorDescription").Value);
     }
 
@@ -166,8 +166,8 @@ public class UpnpServerTests
             """;
         string? response = server.FindMatchingSearchMessage(match);
         Assert.NotNull(response);
-        Assert.Contains("HTTP/1.1 200 OK", response!);
-        Assert.Contains($"USN: uuid:{Uuid}::upnp:rootdevice", response!);
+        Assert.Contains("HTTP/1.1 200 OK", response);
+        Assert.Contains($"USN: uuid:{Uuid}::upnp:rootdevice", response);
 
         string serviceSearch =
             """
@@ -179,7 +179,7 @@ public class UpnpServerTests
             """;
         response = server.FindMatchingSearchMessage(serviceSearch);
         Assert.NotNull(response);
-        Assert.Contains($"{Uuid}::{PowerUrn}", response!);
+        Assert.Contains($"{Uuid}::{PowerUrn}", response);
 
         Assert.Null(server.FindMatchingSearchMessage(
             """
@@ -429,7 +429,8 @@ public class UpnpServerTests
     public void Eventing_RenewalRejectsUnknownOrExpiredSid()
     {
         using UpnpEventServer events = new($"uuid:{Uuid}");
-        (string sid, _) = events.Subscribe((UpnpType)PowerUrn, new Uri("http://localhost:18080/cb"), TimeSpan.FromHours(1));
+        (string? sid, _) = events.Subscribe((UpnpType)PowerUrn, new Uri("http://localhost:18080/cb"), TimeSpan.FromHours(1));
+        Assert.NotNull(sid);
 
         Assert.False(events.TryRenew("uuid:00000000-0000-0000-0000-000000000000", (UpnpType)PowerUrn, TimeSpan.FromHours(1)));
         Assert.False(events.TryRenew(sid, (UpnpType)"urn:upnp-org:service:rendering:1", TimeSpan.FromHours(1)));
@@ -484,7 +485,7 @@ public class UpnpServerTests
         try
         {
             Task<HttpListenerContext> eventTask = callbackListener.GetContextAsync();
-            (string sid, _) = events.Subscribe((UpnpType)PowerUrn, new Uri($"http://localhost:{callbackPort}/cb"), TimeSpan.FromSeconds(3600));
+            (_, _) = events.Subscribe((UpnpType)PowerUrn, new Uri($"http://localhost:{callbackPort}/cb"), TimeSpan.FromSeconds(3600));
 
             Task<int> sentTask = events.SendEventAsync((UpnpType)PowerUrn, new Dictionary<string, string> { { "Target", "1" } }, TestContext.Current.CancellationToken);
 
@@ -546,18 +547,22 @@ public class UpnpServerTests
     public void Eventing_RenewalExtendsSubscription()
     {
         using UpnpEventServer events = new($"uuid:{Uuid}");
-        (string sid, _) = events.Subscribe((UpnpType)PowerUrn, new Uri("http://localhost:18080/cb"), TimeSpan.FromSeconds(10));
-        DateTimeOffset firstExpiry = events.TryGetSubscription(sid, out UpnpEventServer.Subscription? sub) ? sub!.Expires : DateTimeOffset.MinValue;
+        (string? sid, _) = events.Subscribe((UpnpType)PowerUrn, new Uri("http://localhost:18080/cb"), TimeSpan.FromSeconds(10));
+        Assert.NotNull(sid);
+        Assert.True(events.TryGetSubscription(sid, out UpnpEventServer.Subscription? firstSub));
+        Assert.NotNull(firstSub);
+        DateTimeOffset firstExpiry = firstSub.Expires;
 
         // Renewal with the same SID keeps the SID and pushes the expiry further out.
-        (string renewedSid, TimeSpan timeout) = events.Subscribe((UpnpType)PowerUrn, new Uri("http://localhost:18080/cb"), TimeSpan.FromHours(1), sid);
+        (string? renewedSid, TimeSpan timeout) = events.Subscribe((UpnpType)PowerUrn, new Uri("http://localhost:18080/cb"), TimeSpan.FromHours(1), sid);
         Assert.Equal(sid, renewedSid);
         Assert.Equal(TimeSpan.FromHours(1), timeout);
-        Assert.True(events.TryGetSubscription(sid, out sub));
-        Assert.True(sub!.Expires > firstExpiry);
+        Assert.True(events.TryGetSubscription(sid, out UpnpEventServer.Subscription? renewedSub));
+        Assert.NotNull(renewedSub);
+        Assert.True(renewedSub.Expires > firstExpiry);
 
         // A renewal against a different service is rejected and creates a new SID.
-        (string otherSid, _) = events.Subscribe((UpnpType)"urn:upnp-org:service:rendering:1", new Uri("http://localhost:18080/cb"), TimeSpan.FromHours(1), sid);
+        (string? otherSid, _) = events.Subscribe((UpnpType)"urn:upnp-org:service:rendering:1", new Uri("http://localhost:18080/cb"), TimeSpan.FromHours(1), sid);
         Assert.NotEqual(sid, otherSid);
     }
 
@@ -590,12 +595,16 @@ public class UpnpServerTests
 
             // Client flow: fetch the description, discover the icon from it, then download it.
             string descXml = await client.GetStringAsync(baseUri.ToString(), TestContext.Current.CancellationToken);
-            UpnpDescription parsed = UpnpDescription.Parse(XDocument.Parse(descXml).Root!, baseUri.ToString());
+            XElement? root = XDocument.Parse(descXml).Root;
+            Assert.NotNull(root);
+            UpnpDescription parsed = UpnpDescription.Parse(root, baseUri.ToString());
             UpnpIcon clientIcon = Assert.Single(parsed.RootDevice.GetIcons());
 
             HttpResponseMessage response = await client.GetAsync(clientIcon.Url, TestContext.Current.CancellationToken);
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-            Assert.Equal(clientIcon.MimeType, response.Content.Headers.ContentType!.MediaType);
+            System.Net.Http.Headers.MediaTypeHeaderValue? contentType = response.Content.Headers.ContentType;
+            Assert.NotNull(contentType);
+            Assert.Equal(clientIcon.MimeType, contentType.MediaType);
             Assert.Equal(iconBytes, await response.Content.ReadAsByteArrayAsync(TestContext.Current.CancellationToken));
 
             HttpResponseMessage head = await client.SendAsync(new HttpRequestMessage(HttpMethod.Head, clientIcon.Url), TestContext.Current.CancellationToken);
