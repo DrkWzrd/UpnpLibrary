@@ -192,10 +192,9 @@ public sealed class UpnpDeviceServer : IAsyncDisposable
         if (request.HttpMethod == "SUBSCRIBE")
         {
             string? sidHeader = request.Headers["SID"];
-            bool isRenewal = sidHeader is not null && sidHeader.Length > 0;
             TimeSpan timeout = ParseTimeout(request.Headers["TIMEOUT"]) ?? TimeSpan.FromHours(1);
             string? sid;
-            if (isRenewal)
+            if (sidHeader is not null && sidHeader.Length > 0)
             {
                 // Tables 4-4/4-5: a SID together with NT or CALLBACK is an incompatible-header error.
                 if (request.Headers["NT"] is not null || request.Headers["CALLBACK"] is not null)
