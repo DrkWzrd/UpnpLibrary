@@ -23,8 +23,10 @@ public sealed class HttpUpnpNotificationListener : IUpnpEventNotificationListene
 
     private readonly TcpListener _tcpListener;
     private CancellationTokenSource? _masterCts;
-    private volatile bool _isDisposed;
+    private int _isDisposed; // 0 = alive, 1 = disposed; guarded by Interlocked
     private readonly SemaphoreSlim _stateLock = new(1, 1);
+
+    private bool IsDisposed => Volatile.Read(ref _isDisposed) == 1;
 
     public Uri CallbackUrl { get; private set; }
     public string? SubscriptionIdentifier { get; private set; }
@@ -52,7 +54,7 @@ public sealed class HttpUpnpNotificationListener : IUpnpEventNotificationListene
 
     async Task IUpnpEventNotificationListener.StartListeningAsync(string subscriptionIdentifier, TimeSpan duration, CancellationToken token)
     {
-        ObjectDisposedException.ThrowIf(_isDisposed, this);
+        ObjectDisposedException.ThrowIf(IsDisposed, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionIdentifier);
 
         await _stateLock.WaitAsync(token).ConfigureAwait(false);
@@ -89,7 +91,7 @@ public sealed class HttpUpnpNotificationListener : IUpnpEventNotificationListene
 
     async Task IUpnpEventNotificationListener.RefreshListeningAsync(TimeSpan duration, CancellationToken token)
     {
-        ObjectDisposedException.ThrowIf(_isDisposed, this);
+        ObjectDisposedException.ThrowIf(IsDisposed, this);
 
         await _stateLock.WaitAsync(token).ConfigureAwait(false);
         try
@@ -118,7 +120,7 @@ public sealed class HttpUpnpNotificationListener : IUpnpEventNotificationListene
 
     async Task IUpnpEventNotificationListener.StopListeningAsync()
     {
-        if (_isDisposed || !IsListening) return;
+        if (IsDisposed || !IsListening) return;
 
         await _stateLock.WaitAsync().ConfigureAwait(false);
         try
@@ -153,13 +155,18 @@ public sealed class HttpUpnpNotificationListener : IUpnpEventNotificationListene
         }
         catch (OperationCanceledException) { /* Shutting down */ }
         catch (SocketException) { /* Listener stopped */ }
+        catch (ObjectDisposedException) { /* Listener disposed concurrently */ }
         finally
         {
             IsListening = false;
-            if (_tcpListener.Server.IsBound)
+            try
             {
-                _tcpListener.Stop();
+                if (_tcpListener.Server.IsBound)
+                {
+                    _tcpListener.Stop();
+                }
             }
+            catch (ObjectDisposedException) { /* Listener disposed concurrently */ }
         }
     }
 
@@ -351,30 +358,41 @@ public sealed class HttpUpnpNotificationListener : IUpnpEventNotificationListene
 
     public async ValueTask DisposeAsync()
     {
-        if (_isDisposed) return;
-        _isDisposed = true;
+        if (Interlocked.Exchange(ref _isDisposed, 1) == 1) return;
 
-        await ((IUpnpEventNotificationListener)this).StopListeningAsync().ConfigureAwait(false);
-        _masterCts?.Dispose();
-        _stateLock.Dispose();
-
-        GC.SuppressFinalize(this);
+        try
+        {
+            await ((IUpnpEventNotificationListener)this).StopListeningAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            DisposeCore();
+        }
     }
 
     public void Dispose()
     {
-        if (_isDisposed) return;
-        _isDisposed = true;
+        if (Interlocked.Exchange(ref _isDisposed, 1) == 1) return;
 
         // Synchronous stop without blocking: cancel + force-stop the listener.
         // (Awaiting here would risk deadlock on non-thread-pool contexts.)
         _masterCts?.Cancel();
-        _tcpListener.Stop();
         IsListening = false;
 
-        _masterCts?.Dispose();
-        _stateLock.Dispose();
+        DisposeCore();
+    }
 
-        GC.SuppressFinalize(this);
+    private void DisposeCore()
+    {
+        _tcpListener.Stop();
+        _tcpListener.Dispose();
+
+        if (_masterCts is { } cts)
+        {
+            cts.Dispose();
+            _masterCts = null;
+        }
+
+        _stateLock.Dispose();
     }
 }
